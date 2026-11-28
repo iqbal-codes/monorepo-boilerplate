@@ -189,4 +189,37 @@ describe('Slice contract and boundary guards', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('supports explicit N/A code-only Test Case Checklist and filters verification commands from fallback TCs', () => {
+    const codeOnlyMd = [
+      '# Refactor internal parser helper',
+      '- **Risk Tier:** `standard`',
+      '- **Verification Command:** `bun test`',
+      '## Acceptance Criteria & Verification Gate',
+      '- [ ] Parser handles nested braces without mutation',
+      '- **Test Case Checklist (Black-Box QA — User & API Flows):**',
+      '  - N/A (code-only slice)',
+    ].join('\n');
+
+    const codeOnly = parseSliceContract(codeOnlyMd);
+    expect(codeOnly.codeOnlyLedger).toBe(true);
+    expect(codeOnly.testCases).toEqual([]);
+    const codeOnlyLedger = buildQaTestCasesMarkdown(codeOnly);
+    expect(codeOnlyLedger).toContain('`CODE_ONLY');
+    expect(codeOnlyLedger).not.toContain('| `TC-01` |');
+
+    const legacyMd = [
+      '# Multi-tenant Organizations',
+      '- **Verification Command:** `vp run check && vp run test && vp run test:integration`',
+      '## Acceptance Criteria & Verification Gate',
+      '- [ ] Customers are strictly isolated by active organizationId',
+      '- [ ] `vp run check && vp run test && vp run test:integration` passes',
+    ].join('\n');
+
+    const legacy = parseSliceContract(legacyMd);
+    expect(legacy.codeOnlyLedger).toBe(false);
+    expect(legacy.testCases).toEqual([
+      { id: 'TC-01', description: '[Acceptance] Customers are strictly isolated by active organizationId' },
+    ]);
+  });
 });

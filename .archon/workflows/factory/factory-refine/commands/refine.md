@@ -47,10 +47,15 @@ Ground the raw/vague request in `$INPUTS.request_path` against the live reposito
 ## Acceptance Criteria & Verification Gate
 - **Test Seam(s):** <highest public seam>
 - **Verification Command:** `<exact runnable repo command>`
-- [ ] *(If bug/crash report)* Regression test reproduces the reported failure/stack condition red -> green
-- **Test Case Checklist (Single Source of Truth for QA):**
-  - `TC-01` `[Code|UI]` <input / precondition> -> <observable outcome>
-  <!-- Write 2-5 observable TCs for standard, 5-8 for strict (happy + key error/boundary cases; add mobile/a11y TCs only when relevant to the request). Tag each TC `[UI]` (browser-verified) or `[Code]` (unit/integration/code-verified). Avoid duplicating Required UI States or naming internal functions. -->
+- [ ] *(List concrete technical/behavioral deliverables & invariants for `review-code`; if bug/crash report, include a regression test reproducing the failure red -> green)*
+- **Test Case Checklist (Black-Box QA — User & API Flows):**
+  - `TC-01` `[UI|API]` <real user action or HTTP request> -> <observable outcome>
+  <!-- Black-box QA scope ONLY (verified against the live preview app/API by an outside QA tester — NOT code review). NEVER mention source filenames, internal functions/classes/schemas, or build/test commands here (those belong in Acceptance Criteria above).
+       Write 3-5 cases for standard, 4-7 for strict:
+       - Core end-to-end flows (include page reload persistence for stateful/CRUD flows)
+       - Realistic clumsy-user / boundary flows relevant to this slice (e.g., empty/whitespace submit, rapid double-click submit, invalid input, cross-tenant/unauthorized API call, no-match search) that can actually be executed in the live preview environment.
+       - Tag `[UI]` (browser-verified) or `[API]` (direct HTTP request against the live API).
+       - For pure code/library/refactor slices with no user UI or HTTP API surface, write a single `- N/A (code-only slice)` bullet. -->
 - **Out of Scope (Do Not Fail QA On):**
   - <2-3 adjacent baseline behaviors or unrelated screens QA must not block on unless broken by this change>
 ```

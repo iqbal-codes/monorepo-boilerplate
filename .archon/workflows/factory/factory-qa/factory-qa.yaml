@@ -3,11 +3,12 @@ description: |
   Shared sequential QA round for factory-slice and factory-pr-revise — include it from a
   loop_group body once the patch and PR exist. Runs the deterministic mechanical gate
   (reserved folders, protected paths, repository verification, static hygiene signals),
-  then optional black-box browser UX verification (skipped on Round 2+ when prior UX
-  passed and the fix delta is non-visual), then one consolidated fresh-context reviewer
-  (Code, Spec, Standards, plus Seams & Failure-Safety on `risk:strict`) that reads the
-  current-round UX report in collect-all mode, and joins them into one round verdict.
-  It never implements, fixes, or pushes, so it is not runnable on its own.
+  then optional true black-box QA (`ux-verify`: real/clumsy-user browser + live API checks
+  without reading source code; skipped on Round 2+ when prior QA passed and the fix delta
+  is non-visual with no `[API]` TCs), then one consolidated fresh-context code reviewer
+  (Acceptance Criteria, Spec, Standards, plus Seams & Failure-Safety on `risk:strict`) that
+  reads the current-round black-box report in collect-all mode, and joins them into one
+  round verdict. It never implements, fixes, or pushes, so it is not runnable on its own.
 
 inputs:
   base_sha:

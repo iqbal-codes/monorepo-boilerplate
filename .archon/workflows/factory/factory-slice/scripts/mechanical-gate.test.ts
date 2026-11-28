@@ -188,3 +188,50 @@ test('skips ux-verify on Round 2+ when prior UX passed and fix delta is non-visu
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('enables black-box QA when qa-testcases.md declares [API] cases on a non-UI slice with a preview hook', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-api-qa-gate-'));
+  try {
+    const cwd = join(dir, 'checkout');
+    const artifacts = join(dir, 'artifacts');
+    mkdirSync(join(cwd, '.archon'), { recursive: true });
+    mkdirSync(join(cwd, 'apps/api'), { recursive: true });
+    mkdirSync(artifacts, { recursive: true });
+
+    const git = (...args: string[]) => {
+      const result = Bun.spawnSync(['git', ...args], { cwd, stderr: 'pipe' });
+      if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    };
+    git('init', '--quiet');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.com', 'commit', '--allow-empty', '--quiet', '-m', 'Base');
+    writeFileSync(join(cwd, '.archon/ui-preview.sh'), '#!/usr/bin/env bash\n', { mode: 0o755 });
+    writeFileSync(join(cwd, 'apps/api/flags.ts'), 'export const enabled = true;\n');
+    writeFileSync(
+      join(artifacts, 'qa-testcases.md'),
+      '| `TC-01` | `[API]` Cross-tenant GET returns 403 | `PENDING` | — |\n'
+    );
+
+    const result = Bun.spawnSync([process.execPath, script], {
+      cwd,
+      env: {
+        ...cleanEnv(),
+        ARTIFACTS_DIR: artifacts,
+        INPUTS_BASE_SHA: 'HEAD',
+        INPUTS_CONTRACT_HAS_UI: 'false',
+        INPUTS_ALLOWED_FOLDERS: '[]',
+        INPUTS_FORBIDDEN_PATHS: '[]',
+        INPUTS_VERIFICATION_COMMAND: 'true',
+        INPUTS_PREVIEW_CMD: './.archon/ui-preview.sh',
+      },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+    const output = JSON.parse(result.stdout.toString());
+    expect(output.passed).toBe(true);
+    expect(output.effective_has_ui).toBe(false);
+    expect(output.effective_run_ux).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

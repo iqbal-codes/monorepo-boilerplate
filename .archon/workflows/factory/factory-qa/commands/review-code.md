@@ -1,14 +1,14 @@
-# Contract-First QA Review
+# Contract-First Code Review
 
-Verify that the implementation fulfills `$INPUTS.contract_path` and passes every required `TC-*` in `$ARTIFACTS_DIR/qa-testcases.md` without concrete defects. Approve (`lgtm: true`, `blocking_count: 0`) as soon as every required `TC-*` passes and zero `[P0]`/`[P1]` blockers remain. You are strictly read-only (`mutates_checkout: false`).
+Audit the code diff against `$INPUTS.contract_path` (Scope & Deliverables, Acceptance Criteria, Invariants, and honest test coverage) and close any remaining non-black-box `TC-*` items in `$ARTIFACTS_DIR/qa-testcases.md` without concrete defects. Approve (`lgtm: true`, `blocking_count: 0`) as soon as every deliverable/acceptance criterion holds and zero `[P0]`/`[P1]` blockers remain. You are strictly read-only (`mutates_checkout: false`).
 
 ## Inputs
 - Slice contract: `$INPUTS.contract_path`
-- QA test-case ledger (read-only; `round-verdict` merges statuses): `$ARTIFACTS_DIR/qa-testcases.md`
+- Black-box QA test-case ledger (read-only; `round-verdict` merges statuses): `$ARTIFACTS_DIR/qa-testcases.md`
 - Base commit: `$INPUTS.base_sha`
 - Review mode: `$INPUTS.review_mode` (`standard` or `strict`)
 - Mechanical gate report: `$ARTIFACTS_DIR/mechanical-gate.md`
-- Current-round black-box UX report (if present): `$ARTIFACTS_DIR/evidence/ux-report.md`
+- Current-round black-box QA report (if present — owns `[UI]` and `[API]` live verification): `$ARTIFACTS_DIR/evidence/ux-report.md`
 - Maintainer PR revision feedback (if present — overrides original contract details where they differ): `$ARTIFACTS_DIR/pr-feedback.md`
 - Implementer notes (check `## Declined Review Items` if present): `$ARTIFACTS_DIR/implementation.md`
 - Prior round handoff checklist (if Round 2+): `$ARTIFACTS_DIR/round-feedback.md`
@@ -16,16 +16,19 @@ Verify that the implementation fulfills `$INPUTS.contract_path` and passes every
 ## Procedure
 
 1. **Batch initial reads:** Read `$ARTIFACTS_DIR/mechanical-gate.md`, `$INPUTS.contract_path` (treat paths under `## Missing Local References` as absent), `$ARTIFACTS_DIR/pr-feedback.md` (if present), `$ARTIFACTS_DIR/qa-testcases.md`, `$ARTIFACTS_DIR/implementation.md`, `$ARTIFACTS_DIR/evidence/ux-report.md` (if present), and `$ARTIFACTS_DIR/round-feedback.md` (if Round 2+).
-2. **Keep reads targeted:** Inspect specific files and line ranges from the diff. Trust passing verification in `mechanical-gate.md` and visual/browser results in `ux-report.md`; run a single focused test only to confirm a suspected concrete defect.
+2. **Keep reads targeted & respect role boundaries:** Inspect specific files and line ranges from the diff. Trust passing verification in `mechanical-gate.md` and live `[UI]`/`[API]` black-box results in `ux-report.md`—do NOT re-run browser or live API sweeps already executed by `ux-verify`. Run a single focused unit/integration test only when confirming a suspected concrete code defect.
 3. **Round 1 (when `round-feedback.md` does not exist yet, or when a fix reshaped boundaries):**
    - Inspect `git diff $INPUTS.base_sha` and untracked files (`git ls-files --others --exclude-standard`), reading direct callers/tests only when needed to verify a contract invariant.
-   - Verify every `TC-*` in `qa-testcases.md` not already reported `PASS`/`FAIL` in `ux-report.md` (including `[Code]`, `[Acceptance]`, `[Revision]`, untagged cases, and `[UI]` cases whenever `ux-report.md` is absent or omitted them). Confirm each deliverable is genuinely implemented with honest test assertions—not stubbed, hardcoded, or skipped.
+   - Verify every deliverable, Acceptance Criterion, and invariant in `$INPUTS.contract_path`, confirming genuine implementation with honest test assertions—not stubbed, hardcoded, or skipped.
+   - For `$ARTIFACTS_DIR/qa-testcases.md`:
+     - If `Ledger Mode: CODE_ONLY`, no baseline `TC-*` rows need reporting.
+     - Otherwise, verify and report every `TC-*` NOT already reported `PASS`/`FAIL` in `ux-report.md` (such as `[Code]`, `[Acceptance]`, `[Revision]`, untagged cases, or `[UI]`/`[API]` cases when `ux-report.md` was skipped/absent).
    - For **Work Type: scaffold**, confirm recorded setup commands, versions, deviations, and integration check results match the handoff.
    - **When `$INPUTS.review_mode == 'strict'`:** Read `$PACK_DIR/factory-qa/references/strict-review.md` and apply its Seams & Failure-Safety checklist to the touched flows. Skip it in `standard` mode.
-   - In `standard` mode, report only the `TC-*` IDs already in `qa-testcases.md` (never invent new `TC-R1-*` cases; report any genuine bug as a `[P0]`/`[P1]` finding under the relevant contract `TC-*` or blocker list).
+   - In `standard` mode, report only existing `TC-*` IDs from `qa-testcases.md` (never invent new `TC-R1-*` cases; report any genuine bug as a `[P0]`/`[P1]` finding).
 4. **Round 2+ (`round-feedback.md` exists with `Reviewed SHA:` / `Freeze State: FROZEN`):**
    - Inspect `git diff <reviewed_sha>..HEAD` and verify every item in `Open Blocking Items to Verify Fixed`, marking each `[FIXED]` or `[STILL OPEN]` in `## Prior Round Checklist`.
-   - Once the cited defect is fixed and covered by a test—or validly declined in `implementation.md` under `## Declined Review Items` as out-of-scope or unrealistic—mark it `[FIXED]` and report its `TC-*` as `PASS`.
+   - Once the cited defect is fixed and covered by a test—or validly declined in `implementation.md` under `## Declined Review Items` as out-of-scope or unrealistic—mark it `[FIXED]` and report its `TC-*` (if any) as `PASS`.
    - Scope verification strictly to open items and files touched by the fix delta; leave `Prior Verified Clean` areas closed unless the delta broke them.
 
 ## Severity Rubric & Blocking Bar

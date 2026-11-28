@@ -472,4 +472,37 @@ describe('round-verdict sequential UX and consolidated review verdict', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('accepts an explicit CODE_ONLY ledger with zero black-box TC rows when review-code passes', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-verdict-code-only-'));
+    try {
+      mkdirSync(join(dir, 'review'), { recursive: true });
+      writeFileSync(join(dir, 'contract.md'), '# Pure helper refactor\n');
+      writeFileSync(
+        join(dir, 'qa-testcases.md'),
+        [
+          '# QA Test-Case Ledger — Pure helper refactor',
+          '',
+          '- **Risk Tier:** `standard`',
+          '- **Freeze State:** `LOCKED_CONTRACT_ONLY`',
+          '- **Ledger Mode:** `CODE_ONLY (no black-box UI/API cases — verified via Acceptance Criteria & review-code)`',
+          '',
+        ].join('\n')
+      );
+      writeFileSync(join(dir, 'review', 'code.md'), '[✅ LGTM]\n\n## Verified Clean\n- `parser.ts`: pure behavior verified');
+
+      const { output } = runVerdict(dir, {
+        INPUTS_CONTRACT_PATH: join(dir, 'contract.md'),
+        INPUTS_REVIEW_MODE: 'standard',
+        INPUTS_RUN_UX: 'false',
+        INPUTS_EFFECTIVE_HAS_UI: 'false',
+        INPUTS_CODE_LGTM: 'true',
+      });
+      expect(output.done).toBe(true);
+      expect(output.ready).toBe(true);
+      expect(output.reason).toBe('ready');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

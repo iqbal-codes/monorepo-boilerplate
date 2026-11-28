@@ -131,14 +131,19 @@ const prevUxPassed = /^- \*\*UX Check:\*\*\s*(?:PASS\b|skipped\s*\(prior round U
 const openItemsSection = prevFeedbackRaw.match(/### Open Blocking Items to Verify Fixed([\s\S]*?)(?:###|$)/i)?.[1] ?? '';
 const hasOpenUxFindings = /^\*\*UX:\*\*/m.test(openItemsSection);
 
-let effectiveRunUx = effectiveHasUi && previewCmd.length > 0;
+const ledgerPath = join(artifactsDir, 'qa-testcases.md');
+const ledgerRaw = existsSync(ledgerPath) ? readFileSync(ledgerPath, 'utf8') : '';
+const hasApiTestCases = /^\|\s*`TC-[A-Z0-9-]+`\s*\|\s*`?\[API\]/im.test(ledgerRaw);
+const needsBlackBoxQa = effectiveHasUi || hasApiTestCases;
+
+let effectiveRunUx = needsBlackBoxQa && previewCmd.length > 0;
 let uxGateDecision = effectiveRunUx
   ? 'enabled'
-  : effectiveHasUi
+  : needsBlackBoxQa
     ? 'skipped (no preview hook)'
     : 'skipped (non-UI)';
 
-if (effectiveRunUx && prevUxPassed && !hasOpenUxFindings && prevSha) {
+if (effectiveRunUx && prevUxPassed && !hasOpenUxFindings && prevSha && !hasApiTestCases) {
   if (!deltaTouchesVisualSurface(prevSha)) {
     effectiveRunUx = false;
     uxGateDecision = 'skipped (prior round UX PASS; non-visual delta)';
@@ -152,7 +157,7 @@ const reportLines: string[] = [
   `- **Changed files:** ${changedFiles.length}`,
   `- **Boundary Audit:** ${boundary.ok ? 'PASS' : 'FAIL'}`,
   `- **Verification Command:** \`${cmdToRun || 'none'}\` -> ${checksOk ? 'PASS' : 'FAIL'}`,
-  `- **Effective UI Gate:** ${effectiveHasUi ? 'YES' : 'NO'} (contract=${contractHasUi}, diff=${diffTouchesUi}; ux-verify=${uxGateDecision})`,
+  `- **Effective UI Gate:** ${effectiveHasUi ? 'YES' : 'NO'} (contract=${contractHasUi}, diff=${diffTouchesUi}, api_tcs=${hasApiTestCases}; ux-verify=${uxGateDecision})`,
   `- **UX Gate Decision:** ${uxGateDecision}`,
   '',
 ];

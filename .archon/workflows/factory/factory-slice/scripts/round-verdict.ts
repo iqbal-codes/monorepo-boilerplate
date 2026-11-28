@@ -215,6 +215,9 @@ function mergeQaTestCasesLedger() {
   });
 }
 
+const ledgerPath = join(artifactsDir, 'qa-testcases.md');
+const isCodeOnlyLedger =
+  existsSync(ledgerPath) && /^- \*\*Ledger Mode:\*\*\s*`CODE_ONLY\b/im.test(readFileSync(ledgerPath, 'utf8'));
 const cases = mergeQaTestCasesLedger();
 const incompleteCases = cases.filter((item) => item.status !== 'PASS');
 const passedExploratoryInvariants = cases
@@ -229,7 +232,7 @@ const passedExploratoryInvariants = cases
     return `- \`${item.id}\` (invariant): ${clipped}`;
   });
 const priorVerifiedClean = [...cleanBullets, ...passedExploratoryInvariants];
-const missingLedger = Boolean(text(process.env.INPUTS_CONTRACT_PATH)) && cases.length === 0;
+const missingLedger = Boolean(text(process.env.INPUTS_CONTRACT_PATH)) && cases.length === 0 && !isCodeOnlyLedger;
 if (reviewsRan) {
   if (missingLedger) {
     openHandoffItems.push('- [P1] Required QA case ledger is missing or empty. Restore it and report the case results.');
