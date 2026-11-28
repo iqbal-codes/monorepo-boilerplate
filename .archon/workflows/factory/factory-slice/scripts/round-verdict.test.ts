@@ -505,4 +505,59 @@ describe('round-verdict sequential UX and consolidated review verdict', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  test('ignores TC-R1-* emitted by review-code even in strict mode (only black-box QA may add Round 1 exploratory TCs)', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'factory-verdict-no-code-tcr1-'));
+    try {
+      mkdirSync(join(dir, 'evidence'), { recursive: true });
+      mkdirSync(join(dir, 'review'), { recursive: true });
+      writeFileSync(
+        join(dir, 'qa-testcases.md'),
+        [
+          '# QA Test-Case Ledger — Auth',
+          '',
+          '- **Risk Tier:** `strict`',
+          '- **Freeze State:** `OPEN (Round 1 may add diff-bounded [TC-R1-*] defects; frozen after Round 1)`',
+          '',
+          '## Contract Test Cases (Baseline)',
+          '| ID | Case / Expected Outcome | Status | Notes |',
+          '| :--- | :--- | :--- | :--- |',
+          '| `TC-01` | `[API]` Cross-tenant GET returns 403 | `PENDING` | — |',
+          '',
+          '## Round 1 Exploratory Cases (Frozen After Round 1)',
+          '- _(None yet — Round 1 black-box QA may emit `TC-R1-UX-*` lines only for concrete defects observed on the changed flows.)_',
+          '',
+        ].join('\n')
+      );
+      writeFileSync(
+        join(dir, 'evidence', 'ux-report.md'),
+        ['## Test Case Results', '- TC-01: PASS — 403 verified on live API'].join('\n')
+      );
+      writeFileSync(
+        join(dir, 'review', 'code.md'),
+        [
+          '- [P1] Missing guard on secondary handler',
+          '',
+          '## Test Case Results',
+          '- TC-R1-SEAM-01: FAIL — should not be appended to black-box ledger',
+        ].join('\n')
+      );
+
+      const { output, feedbackMd } = runVerdict(dir, {
+        INPUTS_REVIEW_MODE: 'strict',
+        INPUTS_UX_PASSED: 'true',
+        INPUTS_CODE_LGTM: 'false',
+        INPUTS_CODE_SUMMARY: 'missing guard',
+      });
+
+      expect(output.ready).toBe(false);
+      expect(output.reason).toBe('review_findings');
+      const ledger = readFileSync(join(dir, 'qa-testcases.md'), 'utf8');
+      expect(ledger).toContain('| `TC-01` | `[API]` Cross-tenant GET returns 403 | `PASS` |');
+      expect(ledger).not.toContain('TC-R1-SEAM-01');
+      expect(feedbackMd).toContain('- [P1] Missing guard on secondary handler');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

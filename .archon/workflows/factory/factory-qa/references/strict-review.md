@@ -19,5 +19,5 @@ Flag a finding as `[P0]`/`[P1]` only with exact `file:line` proof of a concrete 
 ## Structural Hygiene (Advisory)
 - Consult `$PACK_DIR/.shared/smell-baseline.md` when reviewing complex touched modules; report smells as `[P2]` notes unless they cause a concrete defect or violate an explicit repository rule.
 
-## Round 1 Exploratory Ledger Entries (`strict` only)
-- On Round 1 (`Freeze State: OPEN` in `qa-testcases.md`), emit `- TC-R1-SEAM-01: FAIL — <defect>` (or `- TC-R1-CODE-01: FAIL — <defect>`) under `## Test Case Results` **only** for a verified `[P0]`/`[P1]` defect from this checklist so Round 2 tracks its fix cleanly.
+## Reporting Rule
+- Report verified `[P0]`/`[P1]` defects directly in `$ARTIFACTS_DIR/review/code.md` with exact `file:line` proof. **Never** add `TC-R1-*` entries to `qa-testcases.md` (`qa-testcases.md` is black-box QA scope; `round-feedback.md` already tracks every open code-review blocker across rounds).

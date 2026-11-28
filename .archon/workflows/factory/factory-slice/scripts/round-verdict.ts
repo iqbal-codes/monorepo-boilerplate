@@ -131,12 +131,22 @@ function mergeQaTestCasesLedger() {
   const ledgerPath = join(artifactsDir, 'qa-testcases.md');
   if (!existsSync(ledgerPath)) return [];
 
+  const uxUpdates = new Map<string, { status: string; note: string; isExploratory: boolean }>();
   const updates = new Map<string, { status: string; note: string; isExploratory: boolean }>();
-  for (const raw of [uxRaw, codeRaw]) {
+  for (const [source, raw] of [
+    ['ux', uxRaw],
+    ['code', codeRaw],
+  ] as const) {
     for (const entry of parseReportedTestCases(raw)) {
       const prev = updates.get(entry.id);
       if (!prev || entry.status === 'FAIL' || (prev.status !== 'FAIL' && entry.status === 'PASS')) {
         updates.set(entry.id, entry);
+      }
+      if (source === 'ux') {
+        const uxPrev = uxUpdates.get(entry.id);
+        if (!uxPrev || entry.status === 'FAIL' || (uxPrev.status !== 'FAIL' && entry.status === 'PASS')) {
+          uxUpdates.set(entry.id, entry);
+        }
       }
     }
   }
@@ -162,8 +172,10 @@ function mergeQaTestCasesLedger() {
     return `| \`${id}\` | ${rowMatch[2]!.trim()} | \`${upd.status}\` | ${upd.note || rowMatch[4] || '—'} |`;
   });
 
+  // Only black-box QA (ux-verify) may append Round 1 exploratory TCs in strict mode;
+  // review-code findings are tracked via Open Blocking Items in round-feedback.md.
   if (reviewsRan && !wasFrozen && reviewMode === 'strict') {
-    const newExploratory = [...updates.entries()].filter(
+    const newExploratory = [...uxUpdates.entries()].filter(
       ([id, info]) => info.isExploratory && !existingIds.has(id)
     );
     if (newExploratory.length > 0) {

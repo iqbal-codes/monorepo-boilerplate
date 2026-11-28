@@ -25,7 +25,7 @@ Audit the code diff against `$INPUTS.contract_path` (Scope & Deliverables, Accep
      - Otherwise, verify and report every `TC-*` NOT already reported `PASS`/`FAIL` in `ux-report.md` (such as `[Code]`, `[Acceptance]`, `[Revision]`, untagged cases, or `[UI]`/`[API]` cases when `ux-report.md` was skipped/absent).
    - For **Work Type: scaffold**, confirm recorded setup commands, versions, deviations, and integration check results match the handoff.
    - **When `$INPUTS.review_mode == 'strict'`:** Read `$PACK_DIR/factory-qa/references/strict-review.md` and apply its Seams & Failure-Safety checklist to the touched flows. Skip it in `standard` mode.
-   - In `standard` mode, report only existing `TC-*` IDs from `qa-testcases.md` (never invent new `TC-R1-*` cases; report any genuine bug as a `[P0]`/`[P1]` finding).
+   - **Never invent `TC-R1-*` cases** (in either `standard` or `strict` mode); report every genuine code or seam defect as a `[P0]`/`[P1]` finding so `round-feedback.md` tracks it directly.
 4. **Round 2+ (`round-feedback.md` exists with `Reviewed SHA:` / `Freeze State: FROZEN`):**
    - Inspect `git diff <reviewed_sha>..HEAD` and verify every item in `Open Blocking Items to Verify Fixed`, marking each `[FIXED]` or `[STILL OPEN]` in `## Prior Round Checklist`.
    - Once the cited defect is fixed and covered by a test—or validly declined in `implementation.md` under `## Declined Review Items` as out-of-scope or unrealistic—mark it `[FIXED]` and report its `TC-*` (if any) as `PASS`.
@@ -51,7 +51,7 @@ Classify strictly by real user/contract impact:
 ## Output
 
 1. Write `$ARTIFACTS_DIR/review/code.md` (under 450 words):
-   - `## Test Case Results`: report EVERY `TC-*` from `qa-testcases.md` not already reported in `ux-report.md` (plus any UI `TC-*` with a code defect) as exact `- TC-01: PASS | FAIL — <note>` lines so zero ledger cases remain `PENDING` (never emit `N/A`; emit `- TC-R1-SEAM-01: FAIL — <defect>` only in Round 1 of `strict` mode per `strict-review.md`).
+   - `## Test Case Results` (omit if `Ledger Mode: CODE_ONLY` or if `ux-report.md` already reported every `TC-*`): report every remaining `TC-*` from `qa-testcases.md` not already reported in `ux-report.md` as exact `- TC-01: PASS | FAIL — <note>` lines so zero ledger cases remain `PENDING` (never emit `N/A` and never invent `TC-R1-*` cases).
    - `## Prior Round Checklist` (Round 2+ only): list each prior item as `[FIXED]` or `[STILL OPEN]`.
    - When `blocking_count == 0`: start with `[✅ LGTM]`, followed by a concise `## Verified Clean` bullet list citing verified files/invariants, and optional `## Non-Blocking Notes` (`[P2]`/`[P3]`).
    - Otherwise: list `[P0]`/`[P1]` blockers, optional `## Non-Blocking Notes`, and `## Verified Clean` for passing areas.

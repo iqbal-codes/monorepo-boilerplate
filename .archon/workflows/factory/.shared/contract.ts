@@ -428,7 +428,7 @@ export function buildQaTestCasesMarkdown(
       ? [
           '',
           '## Round 1 Exploratory Cases (Frozen After Round 1)',
-          '- _(None yet — Round 1 QA may emit `TC-R1-*` lines only for concrete defects in files/flows touched by the diff.)_',
+          '- _(None yet — Round 1 black-box QA may emit `TC-R1-UX-*` lines only for concrete defects observed on the changed flows.)_',
         ]
       : []),
     '',
