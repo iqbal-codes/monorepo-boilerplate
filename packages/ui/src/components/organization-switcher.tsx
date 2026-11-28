@@ -1,13 +1,7 @@
 import * as React from "react";
 import { cn } from "cn";
 import { defaultFilter } from "cmdk";
-import {
-  CheckIcon,
-  ChevronsUpDownIcon,
-  GalleryVerticalEndIcon,
-  Loader2Icon,
-  PlusIcon,
-} from "lucide-react";
+import { ChevronsUpDownIcon, GalleryVerticalEndIcon, Loader2Icon, PlusIcon } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -293,7 +287,7 @@ export function OrganizationSwitcher({
             align="start"
             sideOffset={4}
             data-slot="organization-switcher-content"
-            className="w-64 p-0"
+            className="w-72 p-0"
           >
             <Command
               label="Switch organization"
@@ -320,6 +314,7 @@ export function OrganizationSwitcher({
                         keywords={[org.name, org.slug ?? "", org.role ?? ""]}
                         disabled={isBusy}
                         data-active-org={isActive ? "true" : undefined}
+                        data-checked={isActive ? "true" : undefined}
                         onSelect={() => {
                           void handleSelect(org.id);
                         }}
@@ -338,13 +333,6 @@ export function OrganizationSwitcher({
                             {org.role}
                           </Badge>
                         ) : null}
-                        <CheckIcon
-                          aria-hidden="true"
-                          className={cn(
-                            "ml-1 size-3.5 shrink-0",
-                            isActive ? "opacity-100" : "opacity-0",
-                          )}
-                        />
                       </CommandItem>
                     );
                   })}

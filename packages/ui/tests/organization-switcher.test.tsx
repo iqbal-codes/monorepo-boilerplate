@@ -198,6 +198,7 @@ describe("OrganizationSwitcher", () => {
       const activeItem = content?.querySelector('[data-active-org="true"]');
       expect(activeItem?.textContent).toContain("Northwind Corp");
       expect(activeItem?.textContent).toContain("(active)");
+      expect(activeItem?.getAttribute("data-checked")).toBe("true");
 
       const items = Array.from(content?.querySelectorAll('[data-slot="command-item"]') ?? []);
       const contosoItem = items.find((el) => el.textContent?.includes("Contoso Labs")) as
@@ -205,6 +206,7 @@ describe("OrganizationSwitcher", () => {
         | undefined;
       expect(contosoItem).toBeDefined();
       expect(contosoItem?.textContent).toContain("member");
+      expect(contosoItem?.getAttribute("data-checked")).toBeNull();
 
       await act(async () => {
         contosoItem?.click();
