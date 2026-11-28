@@ -72,6 +72,8 @@ nodes:
         risk_tier: { type: string, enum: [standard, strict] }
         review_mode: { type: string, enum: [standard, strict] }
         has_ui: { type: boolean }
+        has_api: { type: boolean }
+        needs_qa_plan: { type: boolean }
         run_ux: { type: boolean }
         preview_cmd: { type: string }
         base_branch: { type: string }
@@ -97,6 +99,8 @@ nodes:
         - risk_tier
         - review_mode
         - has_ui
+        - has_api
+        - needs_qa_plan
         - run_ux
         - preview_cmd
         - base_branch
@@ -115,6 +119,17 @@ nodes:
     when: "$fetch-pr-feedback.output.ready == false"
     cancel: "Cannot revise PR: $fetch-pr-feedback.output.cancel_reason"
 
+  - id: qa-plan
+    include: factory-qa-plan
+    depends_on: [fetch-pr-feedback]
+    when: "$fetch-pr-feedback.output.ready == true && $fetch-pr-feedback.output.needs_qa_plan == true"
+    with:
+      contract_path: "$fetch-pr-feedback.output.contract_path"
+      feedback_path: "$fetch-pr-feedback.output.feedback_path"
+      has_ui: "$fetch-pr-feedback.output.has_ui"
+      has_api: "$fetch-pr-feedback.output.has_api"
+      risk_tier: "$fetch-pr-feedback.output.risk_tier"
+
   - id: revise
     command: revise
     model: medium
@@ -122,7 +137,8 @@ nodes:
       - { name: agent-browser, optional: true }
       - { name: ui, optional: true }
       - { name: modern-web-guidance, optional: true }
-    depends_on: [fetch-pr-feedback]
+    depends_on: [fetch-pr-feedback, qa-plan]
+    trigger_rule: none_failed_min_one_success
     when: "$fetch-pr-feedback.output.ready == true"
     with:
       contract_path: "$fetch-pr-feedback.output.contract_path"

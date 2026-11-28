@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -148,6 +148,16 @@ test('skips ux-verify on Round 2+ when prior UX passed and fix delta is non-visu
     expect(readFileSync(join(artifacts, 'mechanical-gate.md'), 'utf8')).toContain(
       '- **UX Gate Decision:** skipped (prior round UX PASS; non-visual delta)'
     );
+    // A logic-only delta can break a planned browser behavior even though styling did not change.
+    const ledger = join(artifacts, 'qa-testcases.md');
+    mkdirSync(join(artifacts, 'evidence'), { recursive: true });
+    const oldReport = join(artifacts, 'evidence', 'ux-report.md');
+    writeFileSync(oldReport, '- TC-01: PASS — prior build only');
+    writeFileSync(ledger, '| `TC-01` | [UI] Expired session hides the banner | `PASS` | Round 1 |\n');
+    expect(runGate().effective_run_ux).toBe(true);
+    expect(existsSync(oldReport)).toBe(false);
+    expect(readFileSync(join(artifacts, 'prior-ux-report.md'), 'utf8')).toContain('prior build only');
+    rmSync(ledger);
 
     // Round 3: prior UX PASS carried forward, but delta edits className -> re-enable ux-verify
     writeFileSync(

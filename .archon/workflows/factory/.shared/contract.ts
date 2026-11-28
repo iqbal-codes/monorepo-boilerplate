@@ -28,6 +28,8 @@ export interface ParsedSliceContract {
   verificationCommand: string;
   archetypeRef: string;
   hasUi: boolean;
+  hasApi: boolean;
+  needsQaPlan: boolean;
   uiStates: string[];
   testCases: Array<{ id: string; description: string }>;
   codeOnlyLedger: boolean;
@@ -147,7 +149,8 @@ function extractNamedSectionLines(
     // (e.g. `- **Out of Scope:**`) at or above the header indent, without breaking on bold TC items.
     const isSiblingLabel = /^\s*[-*]\s+\*\*[^*]+:\*\*/.test(line) || /^\s*\*\*[^*]+:\*\*/.test(line);
     const isAllowedBoldItem = options.allowBoldItemPrefix ? options.allowBoldItemPrefix.test(line) : false;
-    if (baseIndent >= 0 && isSiblingLabel && !isAllowedBoldItem && indent <= baseIndent) {
+    const isSiblingAcceptance = /^\s*[-*]\s+\[[ xX]\]\s+/.test(line);
+    if (baseIndent >= 0 && (isSiblingLabel || isSiblingAcceptance) && !isAllowedBoldItem && indent <= baseIndent) {
       break;
     }
 
@@ -263,34 +266,37 @@ export function parseSliceContract(
   const archetypeMatch = markdown.match(/\*\*Archetype Reference:\*\*\s*(.+)$/im);
   const archetypeRef = (archetypeMatch?.[1] ?? '').trim();
 
+  // Parse explicit Runtime Surface declaration (`UI`, `API`, `UI, API`, `None`)
+  const surfaceMatch = markdown.match(/^\s*(?:[-*]\s+)?\*\*Runtime Surface:\*\*\s*(.+)$/im);
+  const surfaceRaw = (surfaceMatch?.[1] ?? '')
+    .replace(/\([^)]*\)/g, '')
+    .split(/\s+(?:—|--)\s+/)[0]
+    ?.replace(/`/g, '')
+    .trim() ?? '';
+  const hasExplicitNone = /^(?:none|n\/a|code[\s-]?only)\b/i.test(surfaceRaw);
+  const surfaceTokens = hasExplicitNone
+    ? []
+    : surfaceRaw
+        .split(/[,/+|&\s]+/)
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean);
+  const hasUiSurface = surfaceTokens.includes('ui');
+  const hasApiSurface = surfaceTokens.includes('api');
+
   // Detect UI contract from Required UI States section
   const uiStates: string[] = [];
-  const uiSectionMatch = markdown.match(
-    /\*\*Required UI States:\*\*([\s\S]*?)(?:\n#{1,6}\s|\n\*\*|$)/i
-  );
-  if (uiSectionMatch) {
-    for (const line of uiSectionMatch[1].split(/\r?\n/)) {
-      const m = line.match(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+)$/);
-      if (m) {
-        const val = m[1].trim();
-        if (val && !/^n\/a$/i.test(val)) uiStates.push(val);
-      }
-    }
+  for (const line of extractNamedSectionLines(markdown, /Required UI States\b/)) {
+    const state = line.match(/^\s*[-*]\s+(?:\[[ xX]\]\s+)?(.+)$/)?.[1].trim();
+    if (state && !/^n\/a\b/i.test(state)) uiStates.push(state);
   }
-  const hasUi =
-    uiStates.length > 0 ||
-    labels.includes('area:ui') ||
-    labels.includes('ui') ||
-    workAreas.some(isRenderedUiFile);
 
   const testCases: Array<{ id: string; description: string }> = [];
-  let codeOnlyLedger = false;
+  let sawExplicitNa = false;
   const tcLines = extractNamedSectionLines(markdown, /Test Case(?:s| Checklist)\b/, {
     allowBoldItemPrefix: /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?(?:\*\*|`)?TC-[A-Z0-9-]+/i,
   });
   if (tcLines.length > 0) {
     let seq = 1;
-    let sawExplicitNa = false;
     for (const line of tcLines) {
       const m = line.match(
         /^\s*(?:[-*]|\d+\.)\s+(?:\[[ xX]\]\s+)?(?:(?:\*\*|`)?(TC-[A-Z0-9-]+):?(?:\*\*|`)?\s*[:\-–—]?\s*)?(.+)$/i
@@ -302,45 +308,34 @@ export function parseSliceContract(
         sawExplicitNa = true;
         continue;
       }
+      if (!/^`?\[(?:UI|API)\]`?(?:\s|$)/i.test(desc)) continue;
       const id = (m[1] || `TC-${String(seq).padStart(2, '0')}`).toUpperCase();
       testCases.push({ id, description: desc });
       seq++;
     }
-    if (testCases.length === 0 && sawExplicitNa) {
-      codeOnlyLedger = true;
+  }
+  if (testCases.length === 0 && !sawExplicitNa) {
+    for (const [i, state] of uiStates.entries()) {
+      testCases.push({ id: `TC-${String(i + 1).padStart(2, '0')}`, description: `[UI] ${state}` });
     }
   }
-  const isVerificationCommandBullet = (desc: string): boolean => {
-    const normalized = desc.replace(/`/g, '').trim();
-    if (verificationCommand && normalized.toLowerCase().includes(verificationCommand.toLowerCase())) {
-      return /\b(?:pass(?:es|ed)?|succeed(?:s|ed)?|green|exit(?:s)?\s+0)\b/i.test(normalized) || normalized === verificationCommand;
-    }
-    return /^(?:`?)(?:vp|bun|npm|pnpm|yarn|cargo|pytest|go|make)\s+(?:run\s+)?(?:check|test|build|lint|typecheck)\b.*\bpass(?:es|ed)?\b/i.test(
-      normalized
-    );
-  };
-  if (testCases.length === 0 && !codeOnlyLedger) {
-    let seq = 1;
-    for (const state of uiStates) {
-      testCases.push({
-        id: `TC-${String(seq++).padStart(2, '0')}`,
-        description: `[UI] ${state}`,
-      });
-    }
-    const acBlock = acceptanceSection?.[1] ?? markdown;
-    for (const line of acBlock.split(/\r?\n/)) {
-      const m = line.match(/^\s*[-*]\s+\[[ xX]\]\s+(.+)$/);
-      if (!m) continue;
-      const desc = m[1].trim();
-      if (desc && !/^\*\*/.test(desc) && !isVerificationCommandBullet(desc)) {
-        testCases.push({
-          id: `TC-${String(seq++).padStart(2, '0')}`,
-          description: `[Acceptance] ${desc}`,
-        });
-      }
-      if (testCases.length >= 12) break;
-    }
-  }
+
+  const hasUi =
+    hasUiSurface ||
+    uiStates.length > 0 ||
+    labels.includes('area:ui') ||
+    labels.includes('ui') ||
+    workAreas.some(isRenderedUiFile) ||
+    testCases.some(({ description }) => /^`?\[UI\]/i.test(description));
+
+  const hasApi =
+    hasApiSurface ||
+    labels.includes('area:api') ||
+    labels.includes('api') ||
+    testCases.some(({ description }) => /^`?\[API\]/i.test(description));
+
+  const needsQaPlan = hasUi || hasApi;
+  const codeOnlyLedger = !needsQaPlan || (testCases.length === 0 && sawExplicitNa);
 
   const outOfScope: string[] = [];
   const oosLines = extractNamedSectionLines(markdown, /Out of Scope\b/);
@@ -365,6 +360,8 @@ export function parseSliceContract(
     verificationCommand,
     archetypeRef,
     hasUi,
+    hasApi,
+    needsQaPlan,
     uiStates,
     testCases,
     codeOnlyLedger,
@@ -377,22 +374,11 @@ export function parseSliceContract(
  * implementers (TDD) and QA reviewers (Round 1 execution + freeze, Round 2+ regression-only).
  */
 export function buildQaTestCasesMarkdown(
-  parsed: ParsedSliceContract,
-  extraCases: Array<{ id: string; description: string }> = []
+  parsed: Pick<ParsedSliceContract, 'title' | 'riskTier' | 'outOfScope' | 'codeOnlyLedger' | 'testCases'>
 ): string {
   const escCell = (s: string) => s.replace(/\|/g, '\\|').replace(/\r?\n+/g, ' ').trim();
-  const isCodeOnly = parsed.codeOnlyLedger && parsed.testCases.length === 0 && extraCases.length === 0;
-  const baseCases = isCodeOnly
-    ? []
-    : parsed.testCases.length > 0
-      ? parsed.testCases
-      : [{ id: 'TC-01', description: '[Acceptance] Verify all contract deliverables and invariants pass' }];
-  const seen = new Set(baseCases.map((tc) => tc.id.toUpperCase()));
-  const mergedCases = [
-    ...baseCases,
-    ...extraCases.filter((tc) => !seen.has(tc.id.toUpperCase())),
-  ];
-  const rows = mergedCases.map((tc) => `| \`${tc.id.toUpperCase()}\` | ${escCell(tc.description)} | \`PENDING\` | — |`);
+  const isCodeOnly = parsed.codeOnlyLedger && parsed.testCases.length === 0;
+  const rows = parsed.testCases.map((tc) => `| \`${tc.id.toUpperCase()}\` | ${escCell(tc.description)} | \`PENDING\` | — |`);
   const oosLines =
     parsed.outOfScope.length > 0
       ? parsed.outOfScope.map((item) => `- ${item}`)
@@ -414,7 +400,7 @@ export function buildQaTestCasesMarkdown(
           '- **Scope Rule:** This is a code-only slice with no black-box UI/API cases. `review-code` verifies Acceptance Criteria and invariants directly against the diff. Do NOT fail on items listed under Out of Scope.',
         ]
       : [
-          '- **Scope Rule:** `TC-*` items in this ledger are **black-box QA scope** (executed against the live app/API like a real/clumsy user). Technical deliverables, schema/wiring, and unit/integration tests are verified by `review-code` against the contract Acceptance Criteria. Do NOT fail on items listed under Out of Scope.',
+          '- **Scope Rule:** `TC-*` items in this ledger are **black-box QA scope**. `ux-verify` must exercise each scenario against the live preview app/API and report the observed result. `review-code` verifies technical Acceptance Criteria separately. Do NOT fail on items listed under Out of Scope.',
           '',
           '## Contract Test Cases (Baseline)',
           '| ID | Case / Expected Outcome | Status | Notes |',

@@ -18,6 +18,8 @@ fetch-pr-feedback:
   risk_tier: standard
   review_mode: standard
   has_ui: false
+  has_api: false
+  needs_qa_plan: false
   run_ux: false
   preview_cmd: ""
   base_branch: main

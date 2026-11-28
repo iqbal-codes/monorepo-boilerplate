@@ -2,12 +2,12 @@
  * Deterministic mechanical gate (0 LLM tokens):
  * 1. Checks reserved folders and protected files before running verification.
  * 2. Runs the verification command resolved at contract intake.
- * 3. Decides whether black-box UX verification should run (skips on Round 2+ when
- *    prior UX passed, no UX blockers are open, and the fix delta is non-visual).
+ * 3. Runs planned black-box cases against each reviewed build. Unplanned UI smoke
+ *    may carry forward after a passing round with no visual delta or open UX defects.
  * Writes full evidence to $ARTIFACTS_DIR/mechanical-gate.md.
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { auditBoundaries, emit, isRenderedUiFile, resolvePreviewCommand, runCmd, text } from '../../.shared/contract.ts';
 import { deliveryPaths, parseAllowedFolders } from '../../.shared/ownership.ts';
@@ -134,7 +134,8 @@ const hasOpenUxFindings = /^\*\*UX:\*\*/m.test(openItemsSection);
 const ledgerPath = join(artifactsDir, 'qa-testcases.md');
 const ledgerRaw = existsSync(ledgerPath) ? readFileSync(ledgerPath, 'utf8') : '';
 const hasApiTestCases = /^\|\s*`TC-[A-Z0-9-]+`\s*\|\s*`?\[API\]/im.test(ledgerRaw);
-const needsBlackBoxQa = effectiveHasUi || hasApiTestCases;
+const hasUiTestCases = /^\|\s*`TC-[A-Z0-9-]+`\s*\|\s*`?\[UI\]/im.test(ledgerRaw);
+const needsBlackBoxQa = effectiveHasUi || hasUiTestCases || hasApiTestCases;
 
 let effectiveRunUx = needsBlackBoxQa && previewCmd.length > 0;
 let uxGateDecision = effectiveRunUx
@@ -143,11 +144,18 @@ let uxGateDecision = effectiveRunUx
     ? 'skipped (no preview hook)'
     : 'skipped (non-UI)';
 
-if (effectiveRunUx && prevUxPassed && !hasOpenUxFindings && prevSha && !hasApiTestCases) {
+// A behavior fix need not change styling. Planned UI/API cases always get live verification.
+if (effectiveRunUx && prevUxPassed && !hasOpenUxFindings && prevSha && !hasUiTestCases && !hasApiTestCases) {
   if (!deltaTouchesVisualSurface(prevSha)) {
     effectiveRunUx = false;
     uxGateDecision = 'skipped (prior round UX PASS; non-visual delta)';
   }
+}
+
+// A previous report provides context, never evidence that this build ran the cases.
+const uxReport = join(artifactsDir, 'evidence', 'ux-report.md');
+if (passed && effectiveRunUx && existsSync(uxReport)) {
+  renameSync(uxReport, join(artifactsDir, 'prior-ux-report.md'));
 }
 
 const reportLines: string[] = [
@@ -157,7 +165,7 @@ const reportLines: string[] = [
   `- **Changed files:** ${changedFiles.length}`,
   `- **Boundary Audit:** ${boundary.ok ? 'PASS' : 'FAIL'}`,
   `- **Verification Command:** \`${cmdToRun || 'none'}\` -> ${checksOk ? 'PASS' : 'FAIL'}`,
-  `- **Effective UI Gate:** ${effectiveHasUi ? 'YES' : 'NO'} (contract=${contractHasUi}, diff=${diffTouchesUi}, api_tcs=${hasApiTestCases}; ux-verify=${uxGateDecision})`,
+  `- **Effective UI Gate:** ${effectiveHasUi ? 'YES' : 'NO'} (contract=${contractHasUi}, diff=${diffTouchesUi}, ui_tcs=${hasUiTestCases}, api_tcs=${hasApiTestCases}; ux-verify=${uxGateDecision})`,
   `- **UX Gate Decision:** ${uxGateDecision}`,
   '',
 ];

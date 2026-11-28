@@ -9,6 +9,7 @@ Ground the raw/vague request in `$INPUTS.request_path` against the live reposito
 3. Classify:
    - **`risk_tier`**: `strict` if touching auth, RBAC, tenant isolation, money/ledger, persistence/migrations, offline sync, concurrency, or public API contracts; otherwise `standard`.
    - **`has_ui`**: `true` if user-facing UI components/pages/styles change; otherwise `false`.
+   - **`Runtime Surface`**: `UI` if user-facing UI changes, `API` if public HTTP/API endpoints or contracts change, `UI, API` if both change, or `None` for pure internal/library/code-only changes.
    - **Work Type:** `scaffold` when creating a repository/workspace or bootstrapping a new app from upstream tooling; omit for ordinary changes. Follow the `scaffold-repo` handoff procedure below for scaffold work.
 4. Write the complete structured contract to `$ARTIFACTS_DIR/refined-contract.md` using this exact format (so `factory-slice`'s deterministic parser reads it cleanly):
    - Specify the outcome, observable acceptance, and invariants to preserve. `Work Areas` is optional: list cohesive module folders as investigation hints only. Legacy `Owned / Allowed Paths` also supplies hints, not authorization.
@@ -19,6 +20,7 @@ Ground the raw/vague request in `$INPUTS.request_path` against the live reposito
 
 ## Metadata & Dependencies
 - **Risk Tier:** `<standard|strict>`
+- **Runtime Surface:** `<UI | API | UI, API | None>`
 - **Blocked By:** `None` (or `#<N>`)
 
 ## Work Areas & Constraints
@@ -47,15 +49,7 @@ Ground the raw/vague request in `$INPUTS.request_path` against the live reposito
 ## Acceptance Criteria & Verification Gate
 - **Test Seam(s):** <highest public seam>
 - **Verification Command:** `<exact runnable repo command>`
-- [ ] *(List concrete technical/behavioral deliverables & invariants for `review-code`; if bug/crash report, include a regression test reproducing the failure red -> green)*
-- **Test Case Checklist (Black-Box QA — User & API Flows):**
-  - `TC-01` `[UI|API]` <real user action or HTTP request> -> <observable outcome>
-  <!-- Black-box QA scope ONLY (verified against the live preview app/API by an outside QA tester — NOT code review). NEVER mention source filenames, internal functions/classes/schemas, or build/test commands here (those belong in Acceptance Criteria above).
-       Write 3-5 cases for standard, 4-7 for strict:
-       - Core end-to-end flows (include page reload persistence for stateful/CRUD flows)
-       - Realistic clumsy-user / boundary flows relevant to this slice (e.g., empty/whitespace submit, rapid double-click submit, invalid input, cross-tenant/unauthorized API call, no-match search) that can actually be executed in the live preview environment.
-       - Tag `[UI]` (browser-verified) or `[API]` (direct HTTP request against the live API).
-       - For pure code/library/refactor slices with no user UI or HTTP API surface, write a single `- N/A (code-only slice)` bullet. -->
+- [ ] *(List concrete deliverables, invariants, and agreed invalid-input or denied-action behaviors; for bug/crash reports, include a red -> green regression test. When `Runtime Surface` includes `UI` or `API`, `factory-qa-plan` independently derives executable black-box `TC-*` scenarios from this contract—omit `TC-*` IDs here.)*
 - **Out of Scope (Do Not Fail QA On):**
   - <2-3 adjacent baseline behaviors or unrelated screens QA must not block on unless broken by this change>
 ```

@@ -1,14 +1,16 @@
 name: factory-slice
 description: |
-  Delivers a scoped change from a GitHub issue or Markdown contract. Runs TDD
-  implementation (factory:in-progress), opens a draft PR (factory:review), executes
-  deterministic folder-reservation, protected-path, and verification gates, optional black-box
-  browser UX verification, and sequential fresh-context independent QA review
-  (consolidated Code+Spec+Standards, plus Seams & Failure-Safety on risk:strict) that reads
-  the current-round UX report. When QA finds defects, it posts round findings to the PR,
-  moves to factory:changes-requested, and runs a fresh-context targeted `fix` pass.
-  Once all gates & QA pass LGTM (factory:approved), finalizes the PR with
-  Before/After evidence (`pr-evidence` branch) and runs policy-gated CI merge.
+  Delivers a scoped change from a GitHub issue or Markdown contract. Drafts a black-box
+  QA plan (`factory-qa-plan`) when a UI or API runtime surface is declared (skipped on
+  code-only slices with 0 LLM tokens), runs TDD implementation (`factory:in-progress`),
+  opens a draft PR (`factory:review`), executes deterministic folder-reservation,
+  protected-path, and verification gates, optional black-box browser/API verification,
+  and sequential fresh-context independent QA review (consolidated Code+Spec+Standards,
+  plus Seams & Failure-Safety on risk:strict) that reads the current-round UX report.
+  When QA finds defects, it posts round findings to the PR, moves to
+  factory:changes-requested, and runs a fresh-context targeted `fix` pass. Once all gates
+  & QA pass LGTM (factory:approved), finalizes the PR with Before/After evidence
+  (`pr-evidence` branch) and runs policy-gated CI merge.
 
 inputs:
   issue:
@@ -79,6 +81,8 @@ nodes:
         contract_ok: { type: boolean }
         contract_error: { type: string }
         has_ui: { type: boolean }
+        has_api: { type: boolean }
+        needs_qa_plan: { type: boolean }
         run_ux: { type: boolean }
         capture_before: { type: boolean }
         preview_cmd: { type: string }
@@ -104,6 +108,8 @@ nodes:
         - contract_ok
         - contract_error
         - has_ui
+        - has_api
+        - needs_qa_plan
         - run_ux
         - capture_before
         - preview_cmd
@@ -151,6 +157,16 @@ nodes:
         summary: { type: string }
       required: [captured, screenshots, summary]
 
+  - id: qa-plan
+    include: factory-qa-plan
+    depends_on: [fetch-contract]
+    when: "$fetch-contract.output.contract_ok == true && $fetch-contract.output.blockers_ok == true && $fetch-contract.output.needs_qa_plan == true"
+    with:
+      contract_path: "$fetch-contract.output.contract_path"
+      has_ui: "$fetch-contract.output.has_ui"
+      has_api: "$fetch-contract.output.has_api"
+      risk_tier: "$fetch-contract.output.risk_tier"
+
   # Stage 1: Initial TDD implementation (`factory:in-progress`) whose session is resumed if QA sends changes back.
   - id: implement
     command: implement
@@ -159,7 +175,7 @@ nodes:
       - { name: agent-browser, optional: true }
       - { name: ui, optional: true }
       - { name: modern-web-guidance, optional: true }
-    depends_on: [fetch-contract, capture-before]
+    depends_on: [fetch-contract, capture-before, qa-plan]
     trigger_rule: none_failed_min_one_success
     when: "$fetch-contract.output.contract_ok == true && $fetch-contract.output.blockers_ok == true"
     with:

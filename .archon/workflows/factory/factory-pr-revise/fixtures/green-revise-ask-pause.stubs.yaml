@@ -18,8 +18,10 @@ fetch-pr-feedback:
   risk_tier: standard
   review_mode: standard
   has_ui: false
+  has_api: true
+  needs_qa_plan: true
   run_ux: false
-  preview_cmd: ""
+  preview_cmd: "./.archon/ui-preview.sh"
   base_branch: main
   base_sha: "1111111111111111111111111111111111111111"
   branch_name: factory/issue-10-sl-l2-05
@@ -30,6 +32,16 @@ fetch-pr-feedback:
   feedback_path: "/tmp/pr-feedback.md"
   before_summary: "PR #25 base main @ 1111111."
   feedback_summary: "1 review(s), 2 inline comment(s), 0 directive(s)"
+
+qa-plan__design-cases:
+  code_only_reason: ""
+  flows:
+    - name: Export endpoint
+      surface: API
+      happy: { setup: "Signed in", action: "GET /api/export", expected: "Returns 200 CSV" }
+      negative:
+        - { setup: "Signed in", action: "GET /api/export?id=missing", expected: "Returns 404" }
+qa-plan__write-ledger: { case_count: 2 }
 
 revise:
   done: true
@@ -52,10 +64,16 @@ qa__mechanical-gate:
   boundary_ok: true
   checks_ok: true
   effective_has_ui: false
-  effective_run_ux: false
-  preview_cmd: ""
+  effective_run_ux: true
+  preview_cmd: "./.archon/ui-preview.sh"
   diff_stat: "2 files changed, 40 insertions(+)"
   summary: "boundary clean & checks passed"
+
+qa__ux-verify:
+  passed: true
+  screenshots: []
+  findings: []
+  summary: "Verified TC-01 and TC-02 against live API."
 
 qa__review-code:
   lgtm: true

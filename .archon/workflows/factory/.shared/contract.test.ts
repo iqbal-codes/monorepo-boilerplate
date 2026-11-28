@@ -116,7 +116,7 @@ describe('Slice contract and boundary guards', () => {
       '- [ ] Excel downloads literal strings',
       '- **Test Case Checklist (Outcome-Based):**',
       '  - `TC-01` `[UI]` Desktop & 320px menu opens without overflow -> menu fits cleanly',
-      '  - `TC-02` `[Boundary]` 10,001 rows -> shows PAYLOAD_TOO_LARGE alert',
+      '  - `TC-02` `[UI]` 10,001 rows -> shows PAYLOAD_TOO_LARGE alert',
       '- **Out of Scope (Do Not Fail QA On):**',
       '  - Existing Import CSV dialog copy',
     ].join('\n');
@@ -124,7 +124,7 @@ describe('Slice contract and boundary guards', () => {
     const parsed = parseSliceContract(md);
     expect(parsed.testCases).toEqual([
       { id: 'TC-01', description: '`[UI]` Desktop & 320px menu opens without overflow -> menu fits cleanly' },
-      { id: 'TC-02', description: '`[Boundary]` 10,001 rows -> shows PAYLOAD_TOO_LARGE alert' },
+      { id: 'TC-02', description: '`[UI]` 10,001 rows -> shows PAYLOAD_TOO_LARGE alert' },
     ]);
     expect(parsed.outOfScope).toEqual(['Existing Import CSV dialog copy']);
 
@@ -135,7 +135,7 @@ describe('Slice contract and boundary guards', () => {
     expect(ledger).toContain('`OPEN (Round 1 may add diff-bounded [TC-R1-*] defects; frozen after Round 1)`');
   });
 
-  test('parses heading-style Test Case Checklist, bold TC items, heading Out of Scope, and merges extra revision TCs', () => {
+  test('keeps only public UI/API cases from legacy checklists', () => {
     const md = [
       '# Filter modal polish',
       '- **Verification Command:** `bun test`',
@@ -149,18 +149,13 @@ describe('Slice contract and boundary guards', () => {
     const parsed = parseSliceContract(md);
     expect(parsed.testCases).toEqual([
       { id: 'TC-01', description: '`[UI]` Open filter modal -> Clear filters button is inside modal' },
-      { id: 'TC-02', description: '`[Code]` Reset clears active filters -> query params reset' },
     ]);
     expect(parsed.outOfScope).toEqual(['**Pagination:** untouched by this slice']);
 
-    const ledger = buildQaTestCasesMarkdown(parsed, [
-      { id: 'TC-REV-01', description: '[Revision] Align searchbar and filter controls' },
-      { id: 'TC-01', description: 'duplicate id ignored' },
-    ]);
+    const ledger = buildQaTestCasesMarkdown(parsed);
     expect(ledger).toContain('| `TC-01` |');
-    expect(ledger).toContain('| `TC-02` |');
-    expect(ledger).toContain('| `TC-REV-01` | [Revision] Align searchbar and filter controls | `PENDING` | — |');
-    expect(ledger).not.toContain('duplicate id ignored');
+    expect(ledger).not.toContain('| `TC-02` |');
+    expect(ledger).not.toContain('[Code]');
     expect(ledger).toContain('`LOCKED_CONTRACT_ONLY (standard tier — contract TCs only; do not add TC-R1-*)`');
     expect(ledger).not.toContain('## Round 1 Exploratory Cases');
   });
@@ -190,7 +185,7 @@ describe('Slice contract and boundary guards', () => {
     }
   });
 
-  test('supports explicit N/A code-only Test Case Checklist and filters verification commands from fallback TCs', () => {
+  test('supports explicit N/A and never promotes technical acceptance to black-box cases', () => {
     const codeOnlyMd = [
       '# Refactor internal parser helper',
       '- **Risk Tier:** `standard`',
@@ -212,14 +207,51 @@ describe('Slice contract and boundary guards', () => {
       '# Multi-tenant Organizations',
       '- **Verification Command:** `vp run check && vp run test && vp run test:integration`',
       '## Acceptance Criteria & Verification Gate',
-      '- [ ] Customers are strictly isolated by active organizationId',
+      '- **Required UI States:**',
+      '  - Empty list after switching organizations',
+      '- [ ] Customer router uses the guard in `packages/api/src/procedures.ts`',
       '- [ ] `vp run check && vp run test && vp run test:integration` passes',
     ].join('\n');
 
     const legacy = parseSliceContract(legacyMd);
     expect(legacy.codeOnlyLedger).toBe(false);
     expect(legacy.testCases).toEqual([
-      { id: 'TC-01', description: '[Acceptance] Customers are strictly isolated by active organizationId' },
+      { id: 'TC-01', description: '[UI] Empty list after switching organizations' },
     ]);
+    expect(buildQaTestCasesMarkdown(legacy)).not.toContain('packages/api/src/procedures.ts');
+    const noSurface = parseSliceContract('# Internal refactor\n## Acceptance Criteria\n- [ ] Uses the shared parser');
+    expect(noSurface.needsQaPlan).toBe(false);
+    expect(noSurface.codeOnlyLedger).toBe(true);
+    expect(buildQaTestCasesMarkdown(noSurface)).toContain('`CODE_ONLY');
+    expect(buildQaTestCasesMarkdown(noSurface)).not.toContain('| `TC-01` |');
+  });
+
+  test('parses Runtime Surface declarations and determines whether QA planning is required', () => {
+    const uiOnly = parseSliceContract('# Modal polish\n- **Runtime Surface:** `UI`\n- [ ] Modal closes on Escape');
+    expect(uiOnly.hasUi).toBe(true);
+    expect(uiOnly.hasApi).toBe(false);
+    expect(uiOnly.needsQaPlan).toBe(true);
+    expect(uiOnly.codeOnlyLedger).toBe(false);
+
+    const apiOnly = parseSliceContract('# Webhook endpoint\n- **Runtime Surface:** `API`\n- [ ] Invalid signature returns 401');
+    expect(apiOnly.hasUi).toBe(false);
+    expect(apiOnly.hasApi).toBe(true);
+    expect(apiOnly.needsQaPlan).toBe(true);
+    expect(apiOnly.codeOnlyLedger).toBe(false);
+
+    const fullStack = parseSliceContract('# Billing toggle\n- **Runtime Surface:** `UI, API` (settings page + PATCH route)\n- [ ] Toggle persists');
+    expect(fullStack.hasUi).toBe(true);
+    expect(fullStack.hasApi).toBe(true);
+    expect(fullStack.needsQaPlan).toBe(true);
+
+    const codeOnlyWithNote = parseSliceContract('# Parser cleanup\n- **Runtime Surface:** `None` (no UI or API changes)\n- [ ] Preserves AST output');
+    expect(codeOnlyWithNote.hasUi).toBe(false);
+    expect(codeOnlyWithNote.hasApi).toBe(false);
+    expect(codeOnlyWithNote.needsQaPlan).toBe(false);
+    expect(codeOnlyWithNote.codeOnlyLedger).toBe(true);
+
+    const labeledApi = parseSliceContract('# Auth check\n- [ ] Rejects expired token', { labels: ['area:api'] });
+    expect(labeledApi.hasApi).toBe(true);
+    expect(labeledApi.needsQaPlan).toBe(true);
   });
 });

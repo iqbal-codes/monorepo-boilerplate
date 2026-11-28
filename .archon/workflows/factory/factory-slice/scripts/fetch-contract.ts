@@ -231,7 +231,13 @@ const branchName =
 
 const contractPath = join(artifactsDir, 'contract.md');
 writeFileSync(contractPath, appendMissingDocRefsNote(markdown), 'utf8');
-writeFileSync(join(artifactsDir, 'qa-testcases.md'), buildQaTestCasesMarkdown(parsed), 'utf8');
+
+// Code-only slices (no UI or public HTTP API surface) skip the `qa-plan` LLM node
+// and write their CODE_ONLY baseline ledger deterministically at intake (0 LLM tokens).
+if (contractOk && unmetBlockers.length === 0 && !parsed.needsQaPlan) {
+  const ledger = buildQaTestCasesMarkdown({ ...parsed, testCases: [], codeOnlyLedger: true });
+  writeFileSync(join(artifactsDir, 'qa-testcases.md'), ledger, 'utf8');
+}
 
 if (source === 'issue' && repoInput && issueNumber > 0) {
   if (!contractOk) {
@@ -273,6 +279,8 @@ emit({
   contract_ok: contractOk,
   contract_error: contractError,
   has_ui: parsed.hasUi,
+  has_api: parsed.hasApi,
+  needs_qa_plan: parsed.needsQaPlan,
   run_ux: runUx,
   capture_before: captureBefore,
   preview_cmd: previewCmd,

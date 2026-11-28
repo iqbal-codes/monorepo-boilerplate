@@ -1,6 +1,6 @@
 # Contract-First Code Review
 
-Audit the code diff against `$INPUTS.contract_path` (Scope & Deliverables, Acceptance Criteria, Invariants, and honest test coverage) and close any remaining non-black-box `TC-*` items in `$ARTIFACTS_DIR/qa-testcases.md` without concrete defects. Approve (`lgtm: true`, `blocking_count: 0`) as soon as every deliverable/acceptance criterion holds and zero `[P0]`/`[P1]` blockers remain. You are strictly read-only (`mutates_checkout: false`).
+Audit the code diff against `$INPUTS.contract_path` (Scope & Deliverables, Acceptance Criteria, Invariants, and honest test coverage) and report concrete code, wiring, or acceptance defects. Only `ux-verify` records black-box `TC-*` results. Approve (`lgtm: true`, `blocking_count: 0`) as soon as every deliverable/acceptance criterion holds and zero `[P0]`/`[P1]` blockers remain. You are strictly read-only (`mutates_checkout: false`).
 
 ## Inputs
 - Slice contract: `$INPUTS.contract_path`
@@ -20,15 +20,13 @@ Audit the code diff against `$INPUTS.contract_path` (Scope & Deliverables, Accep
 3. **Round 1 (when `round-feedback.md` does not exist yet, or when a fix reshaped boundaries):**
    - Inspect `git diff $INPUTS.base_sha` and untracked files (`git ls-files --others --exclude-standard`), reading direct callers/tests only when needed to verify a contract invariant.
    - Verify every deliverable, Acceptance Criterion, and invariant in `$INPUTS.contract_path`, confirming genuine implementation with honest test assertions—not stubbed, hardcoded, or skipped.
-   - For `$ARTIFACTS_DIR/qa-testcases.md`:
-     - If `Ledger Mode: CODE_ONLY`, no baseline `TC-*` rows need reporting.
-     - Otherwise, verify and report every `TC-*` NOT already reported `PASS`/`FAIL` in `ux-report.md` (such as `[Code]`, `[Acceptance]`, `[Revision]`, untagged cases, or `[UI]`/`[API]` cases when `ux-report.md` was skipped/absent).
+   - Use black-box results as evidence when reviewing the change. Do not assign `TC-*` statuses, even when preview or a live check was skipped. Verify maintainer feedback separately against the diff.
    - For **Work Type: scaffold**, confirm recorded setup commands, versions, deviations, and integration check results match the handoff.
    - **When `$INPUTS.review_mode == 'strict'`:** Read `$PACK_DIR/factory-qa/references/strict-review.md` and apply its Seams & Failure-Safety checklist to the touched flows. Skip it in `standard` mode.
    - **Never invent `TC-R1-*` cases** (in either `standard` or `strict` mode); report every genuine code or seam defect as a `[P0]`/`[P1]` finding so `round-feedback.md` tracks it directly.
 4. **Round 2+ (`round-feedback.md` exists with `Reviewed SHA:` / `Freeze State: FROZEN`):**
    - Inspect `git diff <reviewed_sha>..HEAD` and verify every item in `Open Blocking Items to Verify Fixed`, marking each `[FIXED]` or `[STILL OPEN]` in `## Prior Round Checklist`.
-   - Once the cited defect is fixed and covered by a test—or validly declined in `implementation.md` under `## Declined Review Items` as out-of-scope or unrealistic—mark it `[FIXED]` and report its `TC-*` (if any) as `PASS`.
+   - Once the cited code defect is fixed and covered by a test—or validly declined in `implementation.md` under `## Declined Review Items` as out-of-scope or unrealistic—mark it `[FIXED]`. Leave live `TC-*` results to `ux-verify`.
    - Scope verification strictly to open items and files touched by the fix delta; leave `Prior Verified Clean` areas closed unless the delta broke them.
 
 ## Severity Rubric & Blocking Bar
@@ -51,7 +49,6 @@ Classify strictly by real user/contract impact:
 ## Output
 
 1. Write `$ARTIFACTS_DIR/review/code.md` (under 450 words):
-   - `## Test Case Results` (omit if `Ledger Mode: CODE_ONLY` or if `ux-report.md` already reported every `TC-*`): report every remaining `TC-*` from `qa-testcases.md` not already reported in `ux-report.md` as exact `- TC-01: PASS | FAIL — <note>` lines so zero ledger cases remain `PENDING` (never emit `N/A` and never invent `TC-R1-*` cases).
    - `## Prior Round Checklist` (Round 2+ only): list each prior item as `[FIXED]` or `[STILL OPEN]`.
    - When `blocking_count == 0`: start with `[✅ LGTM]`, followed by a concise `## Verified Clean` bullet list citing verified files/invariants, and optional `## Non-Blocking Notes` (`[P2]`/`[P3]`).
    - Otherwise: list `[P0]`/`[P1]` blockers, optional `## Non-Blocking Notes`, and `## Verified Clean` for passing areas.

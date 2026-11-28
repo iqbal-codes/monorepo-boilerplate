@@ -131,23 +131,12 @@ function mergeQaTestCasesLedger() {
   const ledgerPath = join(artifactsDir, 'qa-testcases.md');
   if (!existsSync(ledgerPath)) return [];
 
+  // Only the live verifier can close black-box cases. Code review has its own gate.
   const uxUpdates = new Map<string, { status: string; note: string; isExploratory: boolean }>();
-  const updates = new Map<string, { status: string; note: string; isExploratory: boolean }>();
-  for (const [source, raw] of [
-    ['ux', uxRaw],
-    ['code', codeRaw],
-  ] as const) {
-    for (const entry of parseReportedTestCases(raw)) {
-      const prev = updates.get(entry.id);
-      if (!prev || entry.status === 'FAIL' || (prev.status !== 'FAIL' && entry.status === 'PASS')) {
-        updates.set(entry.id, entry);
-      }
-      if (source === 'ux') {
-        const uxPrev = uxUpdates.get(entry.id);
-        if (!uxPrev || entry.status === 'FAIL' || (uxPrev.status !== 'FAIL' && entry.status === 'PASS')) {
-          uxUpdates.set(entry.id, entry);
-        }
-      }
+  for (const entry of parseReportedTestCases(uxRaw)) {
+    const previous = uxUpdates.get(entry.id);
+    if (!previous || entry.status === 'FAIL' || (previous.status !== 'FAIL' && entry.status === 'PASS')) {
+      uxUpdates.set(entry.id, entry);
     }
   }
 
@@ -161,15 +150,22 @@ function mergeQaTestCasesLedger() {
 
   lines = lines.map((line) => {
     if (reviewsRan && /^- \*\*Freeze State:\*\*/i.test(line)) {
-      return '- **Freeze State:** `FROZEN (Round 1 complete — Round 2+ must only verify failing/delta-affected TCs)`';
+      return '- **Freeze State:** `FROZEN (reuse the baseline cases; do not add new cases)`';
     }
     const rowMatch = line.match(ledgerRow);
     if (!rowMatch) return line;
     const id = rowMatch[1].toUpperCase();
     existingIds.add(id);
-    const upd = updates.get(id);
-    if (!upd) return line;
-    return `| \`${id}\` | ${rowMatch[2]!.trim()} | \`${upd.status}\` | ${upd.note || rowMatch[4] || '—'} |`;
+    const upd = uxUpdates.get(id);
+    const description = rowMatch[2]!.trim();
+    if (!upd) {
+      // A prior PASS cannot stand in for a required result against this build.
+      if (reviewsRan && runUx && /^`?\[(?:UI|API)\]/i.test(description)) {
+        return `| \`${id}\` | ${description} | \`UNVERIFIED\` | No live result reported this round. |`;
+      }
+      return line;
+    }
+    return `| \`${id}\` | ${description} | \`${upd.status}\` | ${upd.note || rowMatch[4] || '—'} |`;
   });
 
   // Only black-box QA (ux-verify) may append Round 1 exploratory TCs in strict mode;
@@ -245,7 +241,11 @@ const passedExploratoryInvariants = cases
   });
 const priorVerifiedClean = [...cleanBullets, ...passedExploratoryInvariants];
 const missingLedger = Boolean(text(process.env.INPUTS_CONTRACT_PATH)) && cases.length === 0 && !isCodeOnlyLedger;
+const missingLivePreview = !runUx && !uxCarriedForward && cases.some(({ description }) => /^`?\[(?:UI|API)\]/i.test(description));
 if (reviewsRan) {
+  if (missingLivePreview) {
+    openHandoffItems.push('- [P1] Live preview is required to verify the planned UI/API cases. Configure a preview runner; code review cannot substitute.');
+  }
   if (missingLedger) {
     openHandoffItems.push('- [P1] Required QA case ledger is missing or empty. Restore it and report the case results.');
   }
@@ -298,11 +298,17 @@ if (fixBlocked) {
       reason = 'review_findings';
     }
     summary = `Round ${round}: ${summaryParts.join(' ')}`;
+  } else if (missingLivePreview) {
+    done = true;
+    ready = false;
+    reason = 'missing_live_preview';
+    summary = `Round ${round}: required UI/API QA cases were not run against a live preview (no preview runner configured); escalating without extra fix rounds.`;
   } else if (missingLedger || incompleteCases.length > 0) {
     reason = 'qa_cases_incomplete';
-    summary = missingLedger
-      ? `Round ${round}: required QA case ledger is missing or empty.`
-      : `Round ${round}: required QA cases need a passing result (${incompleteCases.map(({ id, status }) => `${id}: ${status}`).join(', ')}).`;
+    const detail = missingLedger
+      ? 'required QA case ledger is missing or empty.'
+      : `required QA cases need a passing result (${incompleteCases.map(({ id, status }) => `${id}: ${status}`).join(', ')}).`;
+    summary = `Round ${round}: ${detail}`;
   } else {
     done = true;
     ready = true;
@@ -400,7 +406,9 @@ if (prUrl) {
       '',
       fixBlocked
         ? `> **Blocked:** ${summary}`
-        : `> Running fresh-context targeted fix pass before Round ${round + 1}.`,
+        : reason === 'missing_live_preview'
+          ? `> **Escalating (no live preview runner):** ${summary}`
+          : `> Running fresh-context targeted fix pass before Round ${round + 1}.`,
       ''
     );
 

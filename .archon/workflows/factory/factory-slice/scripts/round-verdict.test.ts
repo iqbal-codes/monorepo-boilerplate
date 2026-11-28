@@ -151,8 +151,8 @@ describe('round-verdict sequential UX and consolidated review verdict', () => {
         '# Mechanical Gate Report\n\n- **UX Gate Decision:** skipped (prior round UX PASS; non-visual delta)\n'
       );
       writeFileSync(join(dir, 'evidence', 'after-desktop.png'), 'png');
-      writeFileSync(join(dir, 'qa-testcases.md'), '| `TC-01` | Renders desktop banner | `PASS` | Round 1 UX |\n| `TC-02` | Latches 401 | `FAIL` | Round 1 |\n');
-      writeFileSync(join(dir, 'review', 'code.md'), '[✅ LGTM]\n## Test Case Results\n- TC-02: PASS — 401 latched');
+      writeFileSync(join(dir, 'qa-testcases.md'), '| `TC-01` | [UI] Renders desktop banner | `PASS` | Round 1 UX |\n');
+      writeFileSync(join(dir, 'review', 'code.md'), '[✅ LGTM]');
 
       const { output, feedbackMd } = runVerdict(dir, {
         INPUTS_PREVIOUS_ROUND: '1',
@@ -322,10 +322,11 @@ describe('round-verdict sequential UX and consolidated review verdict', () => {
     }
   });
 
-  test('ignores TC-R1-* additions in standard mode so ledger stays locked to contract TCs', () => {
+  test('requires live results and ignores extra cases in a standard ledger', () => {
     const dir = mkdtempSync(join(tmpdir(), 'factory-verdict-standard-lock-'));
     try {
       mkdirSync(join(dir, 'review'), { recursive: true });
+      mkdirSync(join(dir, 'evidence'), { recursive: true });
       writeFileSync(
         join(dir, 'qa-testcases.md'),
         [
@@ -337,7 +338,7 @@ describe('round-verdict sequential UX and consolidated review verdict', () => {
           '## Contract Test Cases (Baseline)',
           '| ID | Case / Expected Outcome | Status | Notes |',
           '| :--- | :--- | :--- | :--- |',
-          '| `TC-01` | Search filters list | `PENDING` | — |',
+          '| `TC-01` | [UI] Search filters list | `PENDING` | — |',
           '',
         ].join('\n')
       );
@@ -351,18 +352,28 @@ describe('round-verdict sequential UX and consolidated review verdict', () => {
         ].join('\n')
       );
 
-      const { output } = runVerdict(dir, {
+      const blocked = runVerdict(dir, {
         INPUTS_REVIEW_MODE: 'standard',
         INPUTS_RUN_UX: 'false',
-        INPUTS_EFFECTIVE_HAS_UI: 'false',
-        INPUTS_CODE_LGTM: 'true',
+        INPUTS_EFFECTIVE_HAS_UI: 'true',
       });
+      expect(blocked.output.done).toBe(true);
+      expect(blocked.output.ready).toBe(false);
+      expect(blocked.output.reason).toBe('missing_live_preview');
+      expect(readFileSync(join(dir, 'qa-testcases.md'), 'utf8')).toContain('`PENDING`');
 
-      expect(output.done).toBe(true);
+      writeFileSync(join(dir, 'evidence', 'ux-report.md'), '- TC-01: PASS — matching results visible\n- TC-R1-UX-01: FAIL — extra case');
+      const { output } = runVerdict(dir, { INPUTS_REVIEW_MODE: 'standard' });
       expect(output.ready).toBe(true);
       const after = readFileSync(join(dir, 'qa-testcases.md'), 'utf8');
-      expect(after).toContain('| `TC-01` | Search filters list | `PASS` |');
+      expect(after).toContain('| `TC-01` | [UI] Search filters list | `PASS` |');
       expect(after).not.toContain('TC-R1-CODE-01');
+      expect(after).not.toContain('TC-R1-UX-01');
+
+      writeFileSync(join(dir, 'evidence', 'ux-report.md'), 'Looks good, but no recorded result.');
+      const omitted = runVerdict(dir, { INPUTS_REVIEW_MODE: 'standard', INPUTS_PREVIOUS_ROUND: '1' });
+      expect(omitted.output.reason).toBe('qa_cases_incomplete');
+      expect(readFileSync(join(dir, 'qa-testcases.md'), 'utf8')).toContain('`UNVERIFIED` | No live result');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

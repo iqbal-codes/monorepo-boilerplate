@@ -4,8 +4,8 @@ description: |
   loop_group body once the patch and PR exist. Runs the deterministic mechanical gate
   (reserved folders, protected paths, repository verification, static hygiene signals),
   then optional true black-box QA (`ux-verify`: real/clumsy-user browser + live API checks
-  without reading source code; skipped on Round 2+ when prior QA passed and the fix delta
-  is non-visual with no `[API]` TCs), then one consolidated fresh-context code reviewer
+  without reading source code; planned UI/API cases are verified against every reviewed
+  build), then one consolidated fresh-context code reviewer
   (Acceptance Criteria, Spec, Standards, plus Seams & Failure-Safety on `risk:strict`) that
   reads the current-round black-box report in collect-all mode, and joins them into one
   round verdict. It never implements, fixes, or pushes, so it is not runnable on its own.

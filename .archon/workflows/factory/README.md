@@ -11,9 +11,11 @@ Standalone workflows for refining requests, delivering scoped changes, and impro
 | **`factory-pr-revise`** | Address maintainer `CHANGES_REQUESTED` reviews, inline comments, or `/fix` directives on an existing PR and re-run gates & QA. |
 | **`factory-learn`** | Audit the harness and recent run evidence. Recommend one addition, update, consolidation, or removal; optionally open a draft PR for human review. |
 
+`factory-refine` acts as the product/contract owner (scope, invariants, acceptance criteria, UI states/references, and `Runtime Surface`: `UI | API | UI, API | None`, without authoring `TC-*` checklists). Before implementing or revising a slice that declares a `UI` or `API` runtime surface, both delivery workflows include `factory-qa-plan`: a fresh-context QA planner turns the accepted contract, visual references, preview docs, and trusted PR feedback into executable public UI/API `TC-*` cases (happy + bounded negative/boundary pairs with setup, action, and observable outcome). Pure code-only slices (`Runtime Surface: None` and no declared UI/API surface) skip `factory-qa-plan` completely with 0 LLM tokens and write a `CODE_ONLY` ledger at intake. A deterministic step rejects incomplete pairs or case descriptions containing repo source paths or test commands. Technical acceptance stays with `review-code`; only `ux-verify` can record a live case result.
+
 `factory-qa` is not a runnable workflow: it is the sequential QA round both delivery workflows
-include from their fix loop (mechanical gate → optional black-box UX verification, skipped on
-Round 2+ when prior UX passed and the fix delta is non-visual → one consolidated independent
+include from their fix loop (mechanical gate → live black-box verification of planned UI/API
+cases on each reviewed build → one consolidated independent
 reviewer covering Code, Spec, Standards, plus Seams & Failure-Safety on `risk:strict` → round
 verdict). Fix passes run with `context: fresh` against `round-feedback.md` and `review/code.md`.
 Change reviewer models, review prompts, or gate wiring there once.
@@ -32,7 +34,7 @@ To copy only the workflow pack manually without starter files:
 
 ```bash
 mkdir -p .archon/workflows/factory
-cp -a ~/.archon/factory-pack/{.shared,factory-refine,factory-slice,factory-pr-revise,factory-learn,factory-qa,README.md} .archon/workflows/factory/
+cp -a ~/.archon/factory-pack/{.shared,factory-refine,factory-slice,factory-pr-revise,factory-learn,factory-qa,factory-qa-plan,README.md} .archon/workflows/factory/
 ```
 
 To enable autonomous GitHub issue/PR polling (`archon-factory-dispatch.timer`):
@@ -46,7 +48,7 @@ The dispatcher checks maintainer actions against `.archon/sdlc/policy/maintainer
 - **Ready issues (`factory:ready`)**: checks both native GitHub `blockedBy` and Markdown `Blocked by` edges; dispatches contracts with acceptance criteria and a resolved verification command to `factory-slice`, and sends ungrounded requests to `factory-refine` first.
 - **Blocked issues (`factory:blocked`)**: waits until every native or Markdown blocker is merged; reconciliation flips the issue back to `factory:ready` (or `factory:triage` when it still needs grounding).
 - **PR change requests**: dispatches `factory-pr-revise` on maintainer `CHANGES_REQUESTED` reviews, inline diff comments, or `/fix` / `/revise` comments.
-- **PR merge gates**: settles paused `merge-approval` gates when a maintainer comments `/approve` or `/merge` (or `/reject` / `/hold`).
+- **PR merge gates**: settles paused `merge-approval` gates when a maintainer comments `/approve` or `/merge` (or `/reject` / `/hold`). The dispatcher also checks the exact PR recorded by the run, so a manual GitHub merge settles the checkpoint on a subsequent poll without a second approval.
 - **QA escalations**: a run that exhausts its QA rounds or hits a scope blocker pauses at `escalate-rounds`, and the same prompt is posted on the PR. A maintainer replies `/leave-open`, `/widen-reservation`, `/split-slice`, or `/cancel` (`/approve` means `/leave-open`) and the dispatcher answers the paused run.
 - **Claims (`factory:in-progress`)**: applied to the issue for the whole life of a dispatched run (including pauses), removed when the run ends, and excluded from further dispatch. Failed/cancelled `factory-refine` runs release the claim and are retried on the next pass.
 
@@ -56,11 +58,12 @@ Use Archon 0.15+, Bun, and Git. Live agent nodes use Archon's built-in model tie
 
 Put the exact `Verification Command` in each new slice contract. Follow the repository’s worktree setup for dependencies, environment, and services. For existing contracts with an omitted command, the pack can resolve a declared `ci` or `test` script when the repository identifies its package manager in `package.json` or has an unambiguous lockfile.
 
-A minimal Markdown contract can be written by hand; add acceptance criteria and relevant constraints so QA can verify the change:
+A minimal Markdown contract can be written by hand; add acceptance criteria, relevant constraints, and optional `Runtime Surface` (`UI`, `API`, `UI, API`, or `None` — defaults to code-only when no UI/API surface is declared) so QA can verify the change:
 
 ```markdown
 # Reject blank search queries
 
+- **Runtime Surface:** `None`
 - **Work Areas:**
   - `src/search/`
 - **Verification Command:** `go test ./src/search/...`
@@ -122,9 +125,9 @@ When establishing a workspace or bootstrapping an app, add `Work Type: scaffold`
 
 Replace the placeholders and include an explicit clean-checkout `Verification Command` elsewhere in the contract. `factory-refine` checks the draft before adding `factory:ready`; an unresolved scaffold stays unready even if approval is skipped. `factory-slice` also rejects a declared scaffold with an incomplete handoff before implementation. These checks validate format; triage verifies the sources and QA reviews the actual commands and integration evidence.
 
-## Optional UI Preview Hook (`.archon/ui-preview.sh`)
+## Preview Hook (`.archon/ui-preview.sh`)
 
-For web UI slices, declare the required states and supported viewports in the contract or a linked brief. `factory-slice` can run black-box UX verification and capture Before/After screenshots when the repository supplies `preview_cmd` or an executable `.archon/ui-preview.sh`. Use the project’s browser tool or one available in the run environment. Include verification for other UI platforms in the slice’s verification plan.
+For web UI or public API slices (`Runtime Surface: UI` / `API`), declare the required states and supported viewports in the contract or a linked brief. `factory-slice` runs live black-box verification (`ux-verify`) and captures Before/After screenshots when the repository supplies `preview_cmd` or an executable `.archon/ui-preview.sh`. Use the project’s browser tool or one available in the run environment. Include verification for other UI platforms in the slice’s verification plan.
 
 Contract for `.archon/ui-preview.sh`:
 ```bash
@@ -136,7 +139,7 @@ Contract for `.archon/ui-preview.sh`:
 #   URL=http://127.0.0.1:<port>
 #   PID=<server_pid>
 ```
-The mechanical gate checks the implemented checkout for a hook added by the slice. It skips browser verification when the slice has no UI or there is no resolved preview command.
+The mechanical gate checks the implemented checkout for a hook added by the slice. Code-only slices (`CODE_ONLY` ledger) skip preview verification cleanly. When a slice has planned `[UI]`/`[API]` cases in `qa-testcases.md` and still has no resolved preview command after implementation, `round-verdict` fails closed (`missing_live_preview`) and escalates immediately after Round 1 instead of wasting extra fix rounds—`review-code` cannot mark live black-box cases as passing.
 
 ## QA Results
 

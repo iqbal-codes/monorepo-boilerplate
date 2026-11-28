@@ -17,6 +17,8 @@ fetch-contract:
   contract_ok: true
   contract_error: ""
   has_ui: true
+  has_api: false
+  needs_qa_plan: true
   run_ux: false
   capture_before: false
   preview_cmd: ""
@@ -30,6 +32,16 @@ fetch-contract:
   unmet_blockers: []
   contract_path: "/tmp/contract.md"
   before_summary: "New UI surface — did not exist on main."
+
+qa-plan__design-cases:
+  code_only_reason: ""
+  flows:
+    - name: Preview
+      surface: UI
+      happy: { setup: "Signed in", action: "Open the feature", expected: "Feature renders" }
+      negative:
+        - { setup: "At a narrow viewport", action: "Open the feature", expected: "Controls remain reachable" }
+qa-plan__write-ledger: { case_count: 2 }
 
 implement:
   done: true

@@ -108,6 +108,8 @@ function failClosed(reason: string, extra: Partial<{
     risk_tier: 'standard',
     review_mode: 'standard',
     has_ui: false,
+    has_api: false,
+    needs_qa_plan: false,
     run_ux: false,
     preview_cmd: '',
     base_branch: extra.baseBranch ?? 'main',
@@ -299,18 +301,12 @@ const forbiddenPaths = resolveForbiddenPaths(policyBase, parsed.forbiddenPaths);
 
 const contractPath = join(artifactsDir, 'contract.md');
 writeFileSync(contractPath, contractMarkdown, 'utf8');
-writeFileSync(
-  join(artifactsDir, 'qa-testcases.md'),
-  buildQaTestCasesMarkdown(parsed, [
-    {
-      id: 'TC-REV-01',
-      description:
-        '[Revision] All maintainer feedback items in pr-feedback.md are implemented and verified (maintainer feedback overrides original contract details where they differ)',
-    },
-  ]),
-  'utf8'
-);
 
+// Code-only PR revisions skip the `qa-plan` LLM node and write CODE_ONLY deterministically.
+if (!parsed.needsQaPlan) {
+  const ledger = buildQaTestCasesMarkdown({ ...parsed, testCases: [], codeOnlyLedger: true });
+  writeFileSync(join(artifactsDir, 'qa-testcases.md'), ledger, 'utf8');
+}
 const feedbackLines: string[] = [
   `# Human Maintainer Feedback for PR #${pr.number}`,
   '',
@@ -375,6 +371,8 @@ emit({
   risk_tier: parsed.riskTier,
   review_mode: parsed.riskTier,
   has_ui: parsed.hasUi,
+  has_api: parsed.hasApi,
+  needs_qa_plan: parsed.needsQaPlan,
   run_ux: runUx,
   preview_cmd: previewCmd,
   base_branch: pr.baseRefName,

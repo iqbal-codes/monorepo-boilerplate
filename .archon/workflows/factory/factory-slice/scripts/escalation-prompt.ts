@@ -24,14 +24,16 @@ const allowFix = text(process.env.INPUTS_ALLOW_FIX) !== 'false';
 const attentionNote =
   reason === 'implement_blocked'
     ? 'Scope blocker (`implement_blocked`): the work needs a path outside the reserved folders, and the fixer cannot widen the reservation itself.'
-    : 'Read `round-feedback.md` and `review/code.md` (or `mechanical-gate.md`) in this run\'s artifacts before deciding.';
+    : reason === 'missing_live_preview'
+      ? 'Preview blocker (`missing_live_preview`): planned UI/API test cases require a live preview runner (`.archon/ui-preview.sh` or `preview_cmd`). Configure a preview hook or leave the PR open for manual verification.'
+      : 'Read `round-feedback.md` and `review/code.md` (or `mechanical-gate.md`) in this run\'s artifacts before deciding.';
 
 const body = [
   '<!-- archon-factory-escalation-prompt -->',
   `### ⏸️ QA Escalation (\`${reason}\`)`,
   '',
   summary,
-  ...(reason === 'implement_blocked' ? ['', `> ${attentionNote}`] : []),
+  ...(reason === 'implement_blocked' || reason === 'missing_live_preview' ? ['', `> ${attentionNote}`] : []),
   '',
   'A maintainer replies here and the dispatcher answers the paused run.',
   ...(allowFix
