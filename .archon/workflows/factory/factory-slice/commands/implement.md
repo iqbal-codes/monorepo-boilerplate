@@ -24,6 +24,7 @@ Deliver the accepted slice contract in `$INPUTS.contract_path` cleanly via TDD i
    - For product UI within the slice, implement the contract’s flows, states, and layout using the project’s existing components, tokens, and accessibility conventions.
    - Verify calls and data formats across touched boundaries using owning contracts. When integrating external library APIs (auth, routing, queries, mutations), check the repo ADR or installed package types/source before mocking transitions.
    - Keep code lean: reuse existing contracts and avoid speculative abstractions or silent error fallbacks.
+   - Use non-provider placeholder tokens in demo and test fixtures (for example `demo_key_...` or `example_tok_...`), avoiding real provider key prefixes (`sk_live_`, `sk_test_`, `ghp_`, `AKIA`) that trigger GitHub push protection.
 4. **Local Verification & Visual Inspection Before Handing Off to QA:**
    - Prepare the worktree with the repository’s documented setup, keep tracked changes within slice boundaries, and run `$INPUTS.verification_command` until it exits `0`.
    - **Smoke & visual evidence (when `$INPUTS.has_ui` is `true` and `$INPUTS.preview_cmd` is non-empty):**

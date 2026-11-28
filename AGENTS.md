@@ -21,6 +21,7 @@ TypeScript monorepo on Vite+ (`vp`) and Bun workspaces (`@monorepo-boilerplate`)
 
 - Keep the Customers Reference Flow (list → drawer form → detail → avatar upload) compiling and working.
 - `apps/web/src/routes/_auth/demo/` only exhibits blocks and may be deleted with `rm -rf apps/web/src/routes/_auth/demo`.
+- Use non-provider placeholder tokens for demo and test secrets (for example `demo_key_...` or `example_tok_...`), avoiding provider key prefixes (`sk_live_`, `sk_test_`, `ghp_`, `AKIA`) that trigger GitHub push protection.
 
 ## Archon Factory & PRs
 

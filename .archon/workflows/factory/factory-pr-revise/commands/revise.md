@@ -15,7 +15,7 @@ You are revising an existing Factory pull request (`$INPUTS.pr_url`) inside its 
    - Before editing in a newly needed folder, propose its exact repo-relative path and explain why it is needed. If it expands a nonempty reservation, stop and return `blocked: true` with the proposal; do not expand the reservation yourself. If a forbidden path is necessary, stop with `blocked: true` and name the exact path and reason.
 
 3. **Implement all requested changes cleanly (TDD first for behavior changes):**
-   - Address every review point and inline comment at root cause without weakening existing tests or bypassing standards. When touching external library APIs, check the repo ADR or installed package types/source before mocking transitions.
+   - Address every review point and inline comment at root cause without weakening existing tests or bypassing standards. When touching external library APIs, check the repo ADR or installed package types/source before mocking transitions. Use non-provider placeholder tokens in demo/test fixtures (for example `demo_key_...`) so GitHub push protection never blocks pushes.
    - Run `$INPUTS.verification_command` and confirm exit code `0`.
    - When `$INPUTS.has_ui` is `true` and `$INPUTS.preview_cmd` is non-empty, start `$INPUTS.preview_cmd` (parse `URL=...` and `PID=...`, stop `PID` before exiting), verify revised UI states, capture 1–4 focused `$ARTIFACTS_DIR/evidence/impl-<slug>.png` screenshots (matching any `before-<slug>.png` framing; optionally update `impl-manifest.json`), and inspect each PNG.
 
