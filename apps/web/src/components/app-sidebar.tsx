@@ -1,7 +1,13 @@
-import { Link } from "@tanstack/react-router";
-import { GalleryVerticalEndIcon, SearchIcon } from "lucide-react";
+import { useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { Link, useRouter } from "@tanstack/react-router";
+import { SearchIcon } from "lucide-react";
 
 import { Kbd } from "@monorepo-boilerplate/ui/components/kbd";
+import {
+  OrganizationSwitcher,
+  type OrganizationSwitcherItem,
+} from "@monorepo-boilerplate/ui/components/organization-switcher";
 import {
   Sidebar,
   SidebarContent,
@@ -14,23 +20,19 @@ import {
   useSidebar,
 } from "@monorepo-boilerplate/ui/components/sidebar";
 
+import { CreateOrganizationDialog } from "@/components/create-organization-dialog";
 import { NavMain } from "@/components/sidebar/nav-main";
 import { NavShortcuts } from "@/components/sidebar/nav-shortcuts";
 import { NavUser } from "@/components/sidebar/nav-user";
+import { authClient } from "@/lib/auth-client";
 import { commandShortcutLabel } from "@/lib/command-shortcut";
 import { navMain, navShortcuts } from "@/lib/nav";
+import { useFlag } from "@/lib/use-flag";
 
 /**
- * App sidebar, following shadcn's official `sidebar-07` block: brand header,
- * primary group, secondary group, user menu footer, and a draggable rail.
- *
- * Adaptations from the registry source, all deliberate:
- * - **No `TeamSwitcher`** — the template is single-tenant (docs/adr/0003), so a
- *   team picker would be a control with nothing behind it.
- * - **Real session** in `NavUser` instead of sample data.
- * - **Typed router links** instead of `<a href="#">`.
- * - **Command Center trigger** below the brand, keeping search with navigation;
- *   it collapses to the search icon and gains a tooltip in icon mode.
+ * App sidebar, following shadcn's official `sidebar-07` block: Organization
+ * switcher header, Command Center search button, primary group, secondary group,
+ * user menu footer, and draggable rail.
  */
 export function AppSidebar({
   currentPath,
@@ -42,49 +44,99 @@ export function AppSidebar({
   onOpenSettings: () => void;
 }) {
   const { state } = useSidebar();
+  const queryClient = useQueryClient();
+  const router = useRouter();
+  const [createOrgOpen, setCreateOrgOpen] = useState(false);
+
+  const { data: session, refetch: refetchSession } = authClient.useSession();
+  const {
+    data: organizationsData,
+    isPending: orgsPending,
+    refetch: refetchOrganizations,
+  } = authClient.useListOrganizations();
+  const { data: activeOrganization } = authClient.useActiveOrganization();
+  const { data: activeMemberRole } = authClient.useActiveMemberRole();
+  const { enabled: canCreateOrganization } = useFlag("orgCreation");
+
+  const activeOrganizationId =
+    activeOrganization?.id ?? session?.session?.activeOrganizationId ?? null;
+  const activeRole =
+    activeMemberRole?.role ??
+    activeOrganization?.members?.find((member) => member.userId === session?.user?.id)?.role ??
+    null;
+
+  const organizations: OrganizationSwitcherItem[] = (organizationsData ?? []).map((org) => ({
+    id: org.id,
+    name: org.name,
+    slug: org.slug,
+    logo: org.logo ?? null,
+    role: org.id === activeOrganizationId ? activeRole : null,
+  }));
+
+  async function handleSelectOrganization(nextOrganizationId: string) {
+    const result = await authClient.organization.setActive({
+      organizationId: nextOrganizationId,
+    });
+    if (result?.error) {
+      throw new Error(result.error.message || "Could not switch organization");
+    }
+
+    await queryClient.resetQueries();
+    await refetchSession();
+    void router.invalidate();
+  }
 
   return (
-    <Sidebar collapsible="icon">
-      <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" render={<Link to="/dashboard" />}>
-              <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                <GalleryVerticalEndIcon className="size-4" />
-              </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-medium">monorepo-boilerplate</span>
-                <span className="truncate text-xs text-muted-foreground">Internal tools</span>
-              </div>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-          <SidebarMenuItem className="max-md:hidden">
-            <SidebarMenuButton
-              type="button"
-              variant={state === "collapsed" ? "default" : "outline"}
-              tooltip="Search or jump to"
-              aria-label="Search or jump to"
-              onClick={(event) => onOpenCommandCenter(event.currentTarget)}
-            >
-              <SearchIcon />
-              <span className="truncate group-data-[collapsible=icon]:hidden">
-                Search or jump to…
-              </span>
-              <Kbd className="ml-auto group-data-[collapsible=icon]:hidden">
-                {commandShortcutLabel()}
-              </Kbd>
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
-      </SidebarHeader>
-      <SidebarContent>
-        <NavMain items={navMain} currentPath={currentPath} />
-        <NavShortcuts items={navShortcuts} currentPath={currentPath} />
-      </SidebarContent>
-      <SidebarFooter>
-        <NavUser onOpenSettings={onOpenSettings} />
-      </SidebarFooter>
-      <SidebarRail />
-    </Sidebar>
+    <>
+      <Sidebar collapsible="icon">
+        <SidebarHeader>
+          <OrganizationSwitcher
+            organizations={organizations}
+            activeOrganizationId={activeOrganizationId}
+            isLoading={orgsPending}
+            onSelect={handleSelectOrganization}
+            onCreate={canCreateOrganization ? () => setCreateOrgOpen(true) : undefined}
+            renderStaticLink={<Link to="/dashboard" />}
+          />
+          <SidebarMenu>
+            <SidebarMenuItem className="max-md:hidden">
+              <SidebarMenuButton
+                type="button"
+                variant={state === "collapsed" ? "default" : "outline"}
+                tooltip="Search or jump to"
+                aria-label="Search or jump to"
+                onClick={(event) => onOpenCommandCenter(event.currentTarget)}
+              >
+                <SearchIcon />
+                <span className="truncate group-data-[collapsible=icon]:hidden">
+                  Search or jump to…
+                </span>
+                <Kbd className="ml-auto group-data-[collapsible=icon]:hidden">
+                  {commandShortcutLabel()}
+                </Kbd>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarHeader>
+        <SidebarContent>
+          <NavMain items={navMain} currentPath={currentPath} />
+          <NavShortcuts items={navShortcuts} currentPath={currentPath} />
+        </SidebarContent>
+        <SidebarFooter>
+          <NavUser onOpenSettings={onOpenSettings} />
+        </SidebarFooter>
+        <SidebarRail />
+      </Sidebar>
+      {canCreateOrganization ? (
+        <CreateOrganizationDialog
+          open={createOrgOpen}
+          onOpenChange={setCreateOrgOpen}
+          onCreated={async () => {
+            await refetchOrganizations();
+            await refetchSession();
+          }}
+        />
+      ) : null}
+    </>
   );
 }

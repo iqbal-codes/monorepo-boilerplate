@@ -7,6 +7,7 @@
 import { sql } from "drizzle-orm";
 import "varlock/auto-load";
 
+import { DEFAULT_ORGANIZATION, ensureDefaultOrganization } from "../src/default-org";
 import { createDb } from "../src/index";
 import { customer, customerEvent } from "../src/schema/customer";
 
@@ -96,6 +97,7 @@ export function buildCustomer(index: number) {
 
   return {
     id: `seed-customer-${String(index + 1).padStart(3, "0")}`,
+    organizationId: DEFAULT_ORGANIZATION.id,
     name,
     email: `${first}.${last}.${index + 1}@example.com`.toLowerCase().replace(/[^a-z0-9.@]/g, ""),
     phone: `+141555501${String(index).padStart(2, "0")}`,
@@ -116,6 +118,7 @@ export const SEED_COUNT = 53;
 
 async function main() {
   const db = createDb({ DATABASE_URL: process.env.DATABASE_URL ?? "" });
+  const defaultOrg = await ensureDefaultOrganization(db);
   const rows = Array.from({ length: SEED_COUNT }, (_, index) => buildCustomer(index));
 
   await db
@@ -124,6 +127,7 @@ async function main() {
     .onConflictDoUpdate({
       target: customer.id,
       set: {
+        organizationId: sql`excluded.organization_id`,
         name: sql`excluded.name`,
         email: sql`excluded.email`,
         phone: sql`excluded.phone`,
@@ -142,6 +146,7 @@ async function main() {
     .values(
       rows.map((row) => ({
         id: `seed-event-created-${row.id}`,
+        organizationId: defaultOrg.id,
         customerId: row.id,
         type: "created" as const,
         actorId: null,
@@ -158,7 +163,7 @@ async function main() {
     )
     .onConflictDoNothing({ target: customerEvent.id });
 
-  console.log(`seeded ${rows.length} customers`);
+  console.log(`seeded ${rows.length} customers in organization ${defaultOrg.id}`);
   await db.$client.end();
 }
 

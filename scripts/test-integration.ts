@@ -8,6 +8,7 @@ const TEST_FILES = [
   "./packages/api/src/routers/customers-export.integration.test.ts",
   "./packages/api/src/routers/customers-events.integration.test.ts",
   "./packages/api/src/routers/customers-filters.integration.test.ts",
+  "./packages/api/src/routers/organizations-and-flags.integration.test.ts",
 ];
 
 async function run(

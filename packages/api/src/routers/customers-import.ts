@@ -171,9 +171,10 @@ function withinFileIssues(rows: readonly ImportRowInput[]): CustomerImportIssue[
   return issues;
 }
 
-/** Validates every row, then reports emails that already exist in the database. */
+/** Validates every row, then reports emails that already exist in the Organization. */
 export async function validateImport(
   db: Parameters<typeof customerQueries>[0],
+  organizationId: string,
   rows: readonly ImportRowInput[],
 ): Promise<{
   drafts: CustomerImportDraft[];
@@ -189,7 +190,7 @@ export async function validateImport(
   }
 
   const candidates = [...new Set(drafts.map((draft) => draft.email))];
-  const existingEmails = await customerQueries(db).existingEmails(candidates);
+  const existingEmails = await customerQueries(db).existingEmails(organizationId, candidates);
   for (const draft of drafts) {
     if (existingEmails.has(draft.email)) {
       issues.push({
@@ -210,17 +211,20 @@ function toCustomerInsert(draft: CustomerImportDraft) {
 }
 
 /**
- * Revalidates server-side, writes non-conflicting batches atomically, and
- * replays idempotent results by `(userId, importId)`.
+ * Revalidates server-side, writes non-conflicting batches atomically within the
+ * active Organization, and replays idempotent results by `(organizationId, userId, importId)`.
  */
 export async function confirmCustomerImport(opts: {
   db: Parameters<typeof customerQueries>[0];
+  organizationId: string;
   userId: string;
   actor: CustomerEventActor;
   rows: readonly ImportRowInput[];
   importId?: string;
 }): Promise<ImportConfirmOutcome> {
-  const attemptKey = opts.importId ? `${opts.userId}:${opts.importId}` : null;
+  const attemptKey = opts.importId
+    ? `${opts.organizationId}:${opts.userId}:${opts.importId}`
+    : null;
   if (attemptKey) {
     const completed = getCompletedImport(attemptKey);
     if (completed) return completed;
@@ -229,7 +233,11 @@ export async function confirmCustomerImport(opts: {
   }
 
   const execute = async (): Promise<ImportConfirmOutcome> => {
-    const { drafts, issues, existingEmails } = await validateImport(opts.db, opts.rows);
+    const { drafts, issues, existingEmails } = await validateImport(
+      opts.db,
+      opts.organizationId,
+      opts.rows,
+    );
 
     // Every issue already carries a line, so a row that failed validation is a
     // conflict line too. `existingEmails` is the pre-check view used for the
@@ -249,6 +257,7 @@ export async function confirmCustomerImport(opts: {
 
     if (issues.length === 0) {
       const { created, conflictEmails } = await customerQueries(opts.db).importMany(
+        opts.organizationId,
         drafts.map(toCustomerInsert),
         opts.actor,
       );
@@ -286,6 +295,7 @@ export async function confirmCustomerImport(opts: {
  */
 export async function reconcileCustomerImportStatus(opts: {
   db: Parameters<typeof customerQueries>[0];
+  organizationId: string;
   userId: string;
   importId: string;
   emails?: readonly string[];
@@ -294,7 +304,7 @@ export async function reconcileCustomerImportStatus(opts: {
   | { status: "ambiguous"; existingEmails: string[] }
   | { status: "not_found" }
 > {
-  const attemptKey = `${opts.userId}:${opts.importId}`;
+  const attemptKey = `${opts.organizationId}:${opts.userId}:${opts.importId}`;
   const inFlight = inFlightImports.get(attemptKey);
   if (inFlight) {
     return { status: "completed" as const, result: await inFlight };
@@ -304,7 +314,9 @@ export async function reconcileCustomerImportStatus(opts: {
     return { status: "completed" as const, result: completed };
   }
   if (opts.emails && opts.emails.length > 0) {
-    const existing = await customerQueries(opts.db).existingEmails([...opts.emails]);
+    const existing = await customerQueries(opts.db).existingEmails(opts.organizationId, [
+      ...opts.emails,
+    ]);
     if (existing.size > 0) {
       return { status: "ambiguous" as const, existingEmails: [...existing] };
     }

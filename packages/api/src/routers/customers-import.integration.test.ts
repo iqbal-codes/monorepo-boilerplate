@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { customerQueries } from "@monorepo-boilerplate/db/queries/customer";
+import { customer } from "@monorepo-boilerplate/db/schema/customer";
 
 import { customersRouter } from "./customers";
 import {
@@ -10,7 +11,7 @@ import {
 
 describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Postgres", () => {
   if (!customersTestDatabaseUrl) return;
-  const { db, session, staff, fixtureIds, cleanup } =
+  const { db, organizationId, otherStaffSession, session, staff, fixtureIds, cleanup } =
     createCustomerTestContext(customersTestDatabaseUrl);
   afterAll(cleanup);
 
@@ -222,7 +223,14 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
     const blindDb: typeof db = new Proxy(db, {
       get(target, property, receiver) {
         if (property === "select") {
-          return () => ({ from: () => ({ where: async () => [] }) });
+          return (...args: unknown[]) => ({
+            from: (table: unknown) =>
+              table === customer
+                ? { where: async () => [] }
+                : (target.select as (...a: unknown[]) => { from: (t: unknown) => unknown })(
+                    ...args,
+                  ).from(table),
+          });
         }
         return Reflect.get(target, property, receiver);
       },
@@ -249,7 +257,7 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
     const stored = await create();
     const survivors = [uniqueTestEmail(), uniqueTestEmail()];
 
-    const result = await queries.importMany([
+    const result = await queries.importMany(organizationId, [
       { id: crypto.randomUUID(), name: "Survivor A", email: survivors[0]!, balanceMinor: 0 },
       { id: crypto.randomUUID(), name: "Survivor B", email: survivors[1]!, balanceMinor: 0 },
       { id: crypto.randomUUID(), name: "Conflicting", email: stored.email, balanceMinor: 0 },
@@ -268,6 +276,7 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
     const emails = [uniqueTestEmail(), uniqueTestEmail()];
 
     const result = await queries.importMany(
+      organizationId,
       emails.map((email, index) => ({
         id: crypto.randomUUID(),
         name: `Batch ${index}`,
@@ -322,7 +331,7 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
       }) as typeof db,
     );
 
-    const result = await racingQueries.importMany([
+    const result = await racingQueries.importMany(organizationId, [
       { id: crypto.randomUUID(), name: "Survivor", email: survivor, balanceMinor: 0 },
       { id: crypto.randomUUID(), name: "Conflicting", email: racedEmail, balanceMinor: 0 },
     ]);
@@ -330,7 +339,7 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
     expect(result.created).toEqual([]);
     expect(result.conflictEmails).toEqual([racedEmail]);
     // Nothing from the failed batch may survive.
-    expect(await queries.existingEmails([survivor])).toEqual(new Set());
+    expect(await queries.existingEmails(organizationId, [survivor])).toEqual(new Set());
   });
 
   test("importMany reports a batch that repeats an email as a conflict", async () => {
@@ -341,7 +350,7 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
     const repeated = uniqueTestEmail();
     const survivor = uniqueTestEmail();
 
-    const result = await queries.importMany([
+    const result = await queries.importMany(organizationId, [
       { id: crypto.randomUUID(), name: "First", email: repeated, balanceMinor: 0 },
       { id: crypto.randomUUID(), name: "Other", email: survivor, balanceMinor: 0 },
       { id: crypto.randomUUID(), name: "Repeat", email: repeated, balanceMinor: 0 },
@@ -349,7 +358,7 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
 
     expect(result.created).toEqual([]);
     expect(result.conflictEmails).toEqual([repeated]);
-    expect(await queries.existingEmails([survivor, repeated])).toEqual(new Set());
+    expect(await queries.existingEmails(organizationId, [survivor, repeated])).toEqual(new Set());
   });
 
   test("accepts at most the documented row count", async () => {
@@ -411,7 +420,7 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers import with disposable Pos
     // Another authenticated user cannot read this user's importId result, and sees ambiguous emails instead.
     const otherCaller = customersRouter.createCaller({
       db,
-      session: { ...session, user: { ...session.user, id: "other-staff" } },
+      session: otherStaffSession,
     });
     expect(await otherCaller.importStatus({ importId, emails: [inputRow.values.email] })).toEqual({
       status: "ambiguous",

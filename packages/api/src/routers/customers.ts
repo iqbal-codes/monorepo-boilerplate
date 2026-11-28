@@ -6,8 +6,8 @@ import {
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 
-import { protectedProcedure, router } from "../index";
-import { adminProcedure } from "../procedures";
+import { router } from "../index";
+import { orgAdminProcedure, orgProcedure, requireFlag } from "../procedures";
 import {
   confirmCustomerImport,
   reconcileCustomerImportStatus,
@@ -55,19 +55,21 @@ function toActor(user: { id: string; name: string; image?: string | null }) {
 }
 
 export const customersRouter = router({
-  list: protectedProcedure.input(customerListInput).query(({ ctx, input }) => {
+  list: orgProcedure.input(customerListInput).query(({ ctx, input }) => {
     const query: CustomerListQuery = input;
-    return customerQueries(ctx.db).list(query);
+    return customerQueries(ctx.db).list(ctx.organizationId, query);
   }),
 
-  tags: protectedProcedure.query(({ ctx }) => customerQueries(ctx.db).distinctTags()),
+  tags: orgProcedure.query(({ ctx }) => customerQueries(ctx.db).distinctTags(ctx.organizationId)),
 
   events: router({
-    list: protectedProcedure
+    list: orgProcedure
       .input(z.object({ customerId: z.string().min(1) }))
-      .query(({ ctx, input }) => customerQueries(ctx.db).listEvents(input.customerId)),
+      .query(({ ctx, input }) =>
+        customerQueries(ctx.db).listEvents(ctx.organizationId, input.customerId),
+      ),
 
-    addNote: protectedProcedure
+    addNote: orgProcedure
       .input(
         z.object({
           customerId: z.string().min(1),
@@ -75,7 +77,11 @@ export const customersRouter = router({
         }),
       )
       .mutation(async ({ ctx, input }) => {
-        const created = await customerQueries(ctx.db).addNote(input, toActor(ctx.session.user));
+        const created = await customerQueries(ctx.db).addNote(
+          ctx.organizationId,
+          input,
+          toActor(ctx.session.user),
+        );
         if (!created) {
           throw new TRPCError({
             code: "NOT_FOUND",
@@ -99,38 +105,47 @@ export const customersRouter = router({
    * range-checks it before any number conversion, so a stored value outside
    * JavaScript's safe integer range fails the export instead of rounding.
    */
-  export: protectedProcedure.input(customerScopeInput).query(async ({ ctx, input }) => {
-    const rows = await customerQueries(ctx.db).exportRows(input);
-    if (rows.length > CUSTOMER_EXPORT_LIMIT) {
-      throw new TRPCError({
-        code: "PAYLOAD_TOO_LARGE",
-        message: CUSTOMER_EXPORT_TOO_LARGE_MESSAGE,
-      });
-    }
-    return JSON.stringify({
-      headers: CUSTOMER_EXPORT_COLUMNS,
-      rows: rows.map((row) =>
-        CUSTOMER_EXPORT_COLUMNS.map((column) =>
-          column === "balanceMinor" ? toExportBalanceMinor(row.balanceMinor) : row[column],
+  export: orgProcedure
+    .use(requireFlag("customerExport"))
+    .input(customerScopeInput)
+    .query(async ({ ctx, input }) => {
+      const rows = await customerQueries(ctx.db).exportRows(ctx.organizationId, input);
+      if (rows.length > CUSTOMER_EXPORT_LIMIT) {
+        throw new TRPCError({
+          code: "PAYLOAD_TOO_LARGE",
+          message: CUSTOMER_EXPORT_TOO_LARGE_MESSAGE,
+        });
+      }
+      return JSON.stringify({
+        headers: CUSTOMER_EXPORT_COLUMNS,
+        rows: rows.map((row) =>
+          CUSTOMER_EXPORT_COLUMNS.map((column) =>
+            column === "balanceMinor" ? toExportBalanceMinor(row.balanceMinor) : row[column],
+          ),
         ),
-      ),
-    });
-  }),
+      });
+    }),
 
-  byId: protectedProcedure
+  byId: orgProcedure
     .input(z.object({ id: z.string().min(1) }))
-    .query(({ ctx, input }) => customerQueries(ctx.db).byId(input.id)),
+    .query(({ ctx, input }) => customerQueries(ctx.db).byId(ctx.organizationId, input.id)),
 
-  create: protectedProcedure.input(customerCreateInput).mutation(({ ctx, input }) => {
+  create: orgProcedure.input(customerCreateInput).mutation(({ ctx, input }) => {
     return customerQueries(ctx.db).create(
+      ctx.organizationId,
       { ...input, id: crypto.randomUUID() },
       toActor(ctx.session.user),
     );
   }),
 
-  update: protectedProcedure.input(customerUpdateInput).mutation(async ({ ctx, input }) => {
+  update: orgProcedure.input(customerUpdateInput).mutation(async ({ ctx, input }) => {
     const { id, ...patch } = input;
-    const updated = await customerQueries(ctx.db).update(id, patch, toActor(ctx.session.user));
+    const updated = await customerQueries(ctx.db).update(
+      ctx.organizationId,
+      id,
+      patch,
+      toActor(ctx.session.user),
+    );
     if (!updated) {
       throw new TRPCError({
         code: "NOT_FOUND",
@@ -140,10 +155,11 @@ export const customersRouter = router({
     return updated;
   }),
 
-  archiveMany: protectedProcedure
+  archiveMany: orgProcedure
     .input(z.object({ ids: z.array(z.string().min(1)).min(1).max(MAX_CUSTOMER_PAGE_SIZE) }))
     .mutation(async ({ ctx, input }) => {
       const archived = await customerQueries(ctx.db).archiveMany(
+        ctx.organizationId,
         input.ids,
         toActor(ctx.session.user),
       );
@@ -160,49 +176,69 @@ export const customersRouter = router({
    * Validates every row and returns the bounded sample plus every issue by its
    * original line number. Writes nothing.
    */
-  importPreview: protectedProcedure.input(customerImportInput).mutation(async ({ ctx, input }) => {
-    const { drafts, issues } = await validateImport(ctx.db, input.rows);
-    return {
-      total: input.rows.length,
-      sample: drafts.slice(0, PREVIEW_SAMPLE_ROWS),
-      issues,
-    };
-  }),
+  importPreview: orgProcedure
+    .use(requireFlag("customerBulkImport"))
+    .input(customerImportInput)
+    .mutation(async ({ ctx, input }) => {
+      const { drafts, issues } = await validateImport(ctx.db, ctx.organizationId, input.rows);
+      return {
+        total: input.rows.length,
+        sample: drafts.slice(0, PREVIEW_SAMPLE_ROWS),
+        issues,
+      };
+    }),
 
   /**
    * Revalidates server-side and inserts only new Customers. A conflict that
    * appeared after preview (or a concurrent unique violation) returns the
    * affected line numbers with zero rows written. When `importId` is supplied,
-   * repeated calls for the same user and `importId` replay the original
+   * repeated calls for the same org, user, and `importId` replay the original
    * outcome so lost responses can be reconciled idempotently.
    */
-  importConfirm: protectedProcedure.input(customerImportInput).mutation(({ ctx, input }) => {
-    return confirmCustomerImport({
-      db: ctx.db,
-      userId: ctx.session.user.id,
-      actor: toActor(ctx.session.user),
-      rows: input.rows,
-      importId: input.importId,
-    });
-  }),
+  importConfirm: orgProcedure
+    .use(requireFlag("customerBulkImport"))
+    .input(customerImportInput)
+    .mutation(({ ctx, input }) => {
+      return confirmCustomerImport({
+        db: ctx.db,
+        organizationId: ctx.organizationId,
+        userId: ctx.session.user.id,
+        actor: toActor(ctx.session.user),
+        rows: input.rows,
+        importId: input.importId,
+      });
+    }),
 
   /**
    * Reconciles an import confirmation attempt after a lost response or
    * transport failure without writing any Customers.
    */
-  importStatus: protectedProcedure.input(customerImportStatusInput).mutation(({ ctx, input }) => {
-    return reconcileCustomerImportStatus({
-      db: ctx.db,
-      userId: ctx.session.user.id,
-      importId: input.importId,
-      emails: input.emails,
-    });
-  }),
+  importStatus: orgProcedure
+    .use(requireFlag("customerBulkImport"))
+    .input(customerImportStatusInput)
+    .mutation(({ ctx, input }) => {
+      return reconcileCustomerImportStatus({
+        db: ctx.db,
+        organizationId: ctx.organizationId,
+        userId: ctx.session.user.id,
+        importId: input.importId,
+        emails: input.emails,
+      });
+    }),
 
-  // Destructive: administrators only. Proves the role gate end to end (docs/adr/0003).
-  remove: adminProcedure
+  // Destructive: Platform Administrators only within active Organization (docs/adr/0003 & ADR 0010).
+  remove: orgAdminProcedure
     .input(z.object({ id: z.string().min(1) }))
-    .mutation(({ ctx, input }) => customerQueries(ctx.db).remove(input.id)),
+    .mutation(async ({ ctx, input }) => {
+      const deleted = await customerQueries(ctx.db).remove(ctx.organizationId, input.id);
+      if (!deleted) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: "Customer not found.",
+        });
+      }
+      return deleted;
+    }),
 
-  stats: protectedProcedure.query(({ ctx }) => customerQueries(ctx.db).stats()),
+  stats: orgProcedure.query(({ ctx }) => customerQueries(ctx.db).stats(ctx.organizationId)),
 });

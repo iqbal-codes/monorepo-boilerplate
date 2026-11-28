@@ -5,7 +5,8 @@ import { createCustomerTestContext, customersTestDatabaseUrl } from "./customers
 
 describe.skipIf(!customersTestDatabaseUrl)("Customers export with disposable Postgres", () => {
   if (!customersTestDatabaseUrl) return;
-  const { db, staff, fixtureIds, cleanup } = createCustomerTestContext(customersTestDatabaseUrl);
+  const { db, organizationId, staff, fixtureIds, cleanup } =
+    createCustomerTestContext(customersTestDatabaseUrl);
   const emailPrefixes: string[] = [];
   afterAll(async () => {
     try {
@@ -50,9 +51,9 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers export with disposable Pos
   const insertWithId = async (id: string, name: string, balanceMinor = "0") => {
     emailPrefixes.push(`${id}@`);
     await db.$client.query(
-      `insert into customer (id, name, email, status, balance_minor, currency)
-       values ($1, $2, $3, 'active', $4::bigint, 'USD')`,
-      [id, name, `${id}@tiebreak.example.test`, balanceMinor],
+      `insert into customer (id, organization_id, name, email, status, balance_minor, currency)
+       values ($1, $2, $3, $4, 'active', $5::bigint, 'USD')`,
+      [id, organizationId, name, `${id}@tiebreak.example.test`, balanceMinor],
     );
   };
 
@@ -220,10 +221,10 @@ describe.skipIf(!customersTestDatabaseUrl)("Customers export with disposable Pos
     const scope = token();
     emailPrefixes.push(`${scope}-`);
     await db.$client.query(
-      `insert into customer (id, name, email, phone, company, status, balance_minor, currency, notes)
-       select $1 || '-' || g, 'Bulk Export', $1 || '-' || g || '@bulk.example.test', null, null, 'active', g, 'USD', null
+      `insert into customer (id, organization_id, name, email, phone, company, status, balance_minor, currency, notes)
+       select $1 || '-' || g, $2, 'Bulk Export', $1 || '-' || g || '@bulk.example.test', null, null, 'active', g, 'USD', null
        from generate_series(1, 10001) as g`,
-      [scope],
+      [scope, organizationId],
     );
 
     await expect(staff.export({ search: scope })).rejects.toMatchObject({

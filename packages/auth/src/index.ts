@@ -1,8 +1,11 @@
 import { drizzleAdapter } from "@better-auth/drizzle-adapter/relations-v2";
 import type { Database } from "@monorepo-boilerplate/db";
+import { DEFAULT_ORGANIZATION } from "@monorepo-boilerplate/db/default-org";
 import * as schema from "@monorepo-boilerplate/db/schema/auth";
 import { betterAuth } from "better-auth";
 import { admin } from "better-auth/plugins/admin";
+import { organization } from "better-auth/plugins/organization";
+import { asc, count, eq } from "drizzle-orm";
 
 export type AuthConfig = {
   BETTER_AUTH_URL: string;
@@ -32,7 +35,70 @@ export function createAuth(env: AuthConfig, database: Database) {
         httpOnly: true,
       },
     },
-    plugins: [admin({ defaultRole: "user", adminRoles: ["admin"] })],
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (createdUser) => {
+            // When the single-tenant default Organization has been bootstrapped
+            // (via `db:seed` / setup), attach new sign-ups with no memberships
+            // so internal tools work out of the box without manual org setup.
+            const [defaultOrg] = await database
+              .select({ id: schema.organization.id })
+              .from(schema.organization)
+              .where(eq(schema.organization.id, DEFAULT_ORGANIZATION.id))
+              .limit(1);
+            if (!defaultOrg) return;
+
+            const [existingMembership] = await database
+              .select({ id: schema.member.id })
+              .from(schema.member)
+              .where(eq(schema.member.userId, createdUser.id))
+              .limit(1);
+            if (existingMembership) return;
+
+            const [memberCountRow] = await database
+              .select({ value: count() })
+              .from(schema.member)
+              .where(eq(schema.member.organizationId, defaultOrg.id));
+
+            await database
+              .insert(schema.member)
+              .values({
+                id: crypto.randomUUID(),
+                organizationId: defaultOrg.id,
+                userId: createdUser.id,
+                role: (memberCountRow?.value ?? 0) === 0 ? "owner" : "member",
+                createdAt: new Date(),
+              })
+              .onConflictDoNothing();
+          },
+        },
+      },
+      session: {
+        create: {
+          before: async (createdSession) => {
+            if (createdSession.activeOrganizationId) return;
+
+            const [firstMembership] = await database
+              .select({ organizationId: schema.member.organizationId })
+              .from(schema.member)
+              .where(eq(schema.member.userId, createdSession.userId))
+              .orderBy(asc(schema.member.createdAt))
+              .limit(1);
+
+            if (!firstMembership) return;
+
+            return {
+              data: {
+                ...createdSession,
+                activeOrganizationId: firstMembership.organizationId,
+              },
+            };
+          },
+        },
+      },
+    },
+    plugins: [admin({ defaultRole: "user", adminRoles: ["admin"] }), organization()],
   });
 }
 

@@ -1,14 +1,14 @@
-import { adminClient } from "better-auth/client/plugins";
+import { adminClient, organizationClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 
 import { serverUrl } from "./server-url";
 
 /**
- * The `admin` plugin is enabled server-side (docs/adr/0003), so the client needs
- * its counterpart: without it the session user type omits `role`, `banned`, and
- * the admin endpoints are missing from the client API.
+ * Both `admin` (docs/adr/0003) and `organization` (ADR 0010) plugins are
+ * enabled server-side, so the client registers both counterparts for typed
+ * session fields (`user.role`, `session.activeOrganizationId`) and endpoints.
  */
 export const authClient = createAuthClient({
   baseURL: new URL("/api/auth", serverUrl).toString(),
-  plugins: [adminClient()],
+  plugins: [adminClient(), organizationClient()],
 });

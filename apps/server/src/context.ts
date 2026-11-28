@@ -1,8 +1,7 @@
 import type { Context as ApiContext } from "@monorepo-boilerplate/api/context";
 import type { Context as HonoContext } from "hono";
 
-import { db } from "./services";
-import { auth } from "./services";
+import { auth, db, flagEvaluator } from "./services";
 
 export type CreateContextOptions = {
   context: HonoContext;
@@ -15,6 +14,7 @@ export async function createContext({ context }: CreateContextOptions): Promise<
   return {
     db,
     session,
+    flagEvaluator,
   };
 }
 
