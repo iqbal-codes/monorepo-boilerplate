@@ -1,3 +1,4 @@
+import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
 import * as React from "react";
 import { cn } from "cn";
 
@@ -11,11 +12,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@monorepo-boilerplate/ui/components/card";
-import {
-  Progress,
-  ProgressIndicator,
-  ProgressTrack,
-} from "@monorepo-boilerplate/ui/components/progress";
+import { ProgressIndicator, ProgressTrack } from "@monorepo-boilerplate/ui/components/progress";
 import {
   StatusBadge,
   type StatusBadgeTone,
@@ -111,11 +108,16 @@ export function UsageMeter({
           {showPercent ? ` (${percent}%)` : ""}
         </span>
       </div>
-      <Progress value={percent} aria-label={label} className="gap-0">
+      <ProgressPrimitive.Root
+        value={percent}
+        aria-label={label}
+        data-slot="progress"
+        className="flex flex-wrap"
+      >
         <ProgressTrack className="h-2 bg-muted">
           <ProgressIndicator className={INDICATOR_CLASSES[tone]} />
         </ProgressTrack>
-      </Progress>
+      </ProgressPrimitive.Root>
     </div>
   );
 }

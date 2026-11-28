@@ -365,6 +365,40 @@ describe("SecretField, ApiKeyRow & ApiKeyList (TC-11, TC-12)", () => {
       // Standalone SecretField check
       await view.rerender(<SecretField value="tok_abc_123456" label="Webhook signing secret" />);
       expect(view.host.textContent).not.toContain("tok_abc_123456");
+
+      // Revoking an active key while revealed auto-masks the secret and hides the warning
+      await view.rerender(
+        <ApiKeyRow
+          id="key-2"
+          name="Revocable Sync"
+          secret={secret}
+          maskedPreview="demo_key_••••••••2211"
+          status="active"
+          createdAt="Nov 1, 2026"
+        />,
+      );
+      const revocableRevealBtn = view.host.querySelector<HTMLButtonElement>(
+        '[data-slot="secret-reveal-toggle"]',
+      );
+      await act(async () => {
+        revocableRevealBtn?.click();
+      });
+      expect(view.host.textContent).toContain(secret);
+      expect(view.host.querySelector('[data-slot="secret-reveal-warning"]')).not.toBeNull();
+
+      await view.rerender(
+        <ApiKeyRow
+          id="key-2"
+          name="Revocable Sync"
+          secret={secret}
+          maskedPreview="demo_key_••••••••2211"
+          status="revoked"
+          createdAt="Nov 1, 2026"
+        />,
+      );
+      expect(view.host.textContent).not.toContain(secret);
+      expect(view.host.textContent).toContain("demo_key_••••••••2211");
+      expect(view.host.querySelector('[data-slot="secret-reveal-warning"]')).toBeNull();
     } finally {
       await view.cleanup();
     }
@@ -421,11 +455,14 @@ describe("UsageMeter & QuotaCard (TC-13, TC-14)", () => {
       const progressbars = Array.from(
         view.host.querySelectorAll<HTMLElement>('[role="progressbar"]'),
       );
+      expect(progressbars.length).toBe(5);
       for (const bar of progressbars) {
         const val = Number(bar.getAttribute("aria-valuenow"));
         expect(Number.isFinite(val)).toBe(true);
         expect(val).toBeGreaterThanOrEqual(0);
         expect(val).toBeLessThanOrEqual(100);
+        expect(bar.querySelectorAll('[data-slot="progress-track"]').length).toBe(1);
+        expect(bar.querySelectorAll('[data-slot="progress-indicator"]').length).toBe(1);
       }
 
       expect(view.host.textContent).not.toContain("NaN");
@@ -584,6 +621,8 @@ describe("OnboardingChecklist (TC-17, TC-18)", () => {
     const view = await renderInDom(<ControlledChecklist />);
     try {
       expect(view.host.textContent).toContain("1 of 2 completed");
+      expect(view.host.querySelectorAll('[data-slot="progress-track"]').length).toBe(1);
+      expect(view.host.querySelectorAll('[data-slot="progress-indicator"]').length).toBe(1);
 
       const inviteCheckbox = view.host.querySelector<HTMLElement>(
         '[aria-label="Mark Invite teammates complete"]',

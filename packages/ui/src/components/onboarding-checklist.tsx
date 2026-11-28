@@ -1,5 +1,6 @@
 "use client";
 
+import { Progress as ProgressPrimitive } from "@base-ui/react/progress";
 import * as React from "react";
 import { cn } from "cn";
 import { ArrowRightIcon, ChevronDownIcon, XIcon } from "lucide-react";
@@ -19,11 +20,7 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@monorepo-boilerplate/ui/components/collapsible";
-import {
-  Progress,
-  ProgressIndicator,
-  ProgressTrack,
-} from "@monorepo-boilerplate/ui/components/progress";
+import { ProgressIndicator, ProgressTrack } from "@monorepo-boilerplate/ui/components/progress";
 
 export type OnboardingStep = {
   id: string;
@@ -134,11 +131,16 @@ export function OnboardingChecklist({
               </span>
               <span>{percent}%</span>
             </div>
-            <Progress value={percent} aria-label={`${title} progress`} className="gap-0">
+            <ProgressPrimitive.Root
+              value={percent}
+              aria-label={`${title} progress`}
+              data-slot="progress"
+              className="flex flex-wrap"
+            >
               <ProgressTrack className="h-1.5">
                 <ProgressIndicator />
               </ProgressTrack>
-            </Progress>
+            </ProgressPrimitive.Root>
           </div>
         </CardHeader>
 

@@ -232,7 +232,7 @@ function SaasDemo() {
             <PermissionMatrix
               roles={PERMISSION_ROLES}
               capabilities={PERMISSION_CAPABILITIES}
-              grants={grants}
+              grants={INITIAL_PERMISSION_GRANTS}
               editable={false}
               caption="Read-only role permissions matrix"
             />

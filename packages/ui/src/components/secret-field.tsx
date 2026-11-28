@@ -57,7 +57,12 @@ export function SecretField({
   className,
 }: SecretFieldProps) {
   const [uncontrolledRevealed, setUncontrolledRevealed] = React.useState(defaultRevealed);
-  const isRevealed = revealed ?? uncontrolledRevealed;
+  React.useEffect(() => {
+    if (disabled && revealed === undefined) {
+      setUncontrolledRevealed(false);
+    }
+  }, [disabled, revealed]);
+  const isRevealed = !disabled && (revealed ?? uncontrolledRevealed);
 
   function toggleReveal() {
     if (disabled) return;
