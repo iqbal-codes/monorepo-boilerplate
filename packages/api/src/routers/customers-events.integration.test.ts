@@ -12,7 +12,8 @@ describe.skipIf(!customersTestDatabaseUrl)(
   "Customers tags, events, avatar & list deltas with disposable Postgres",
   () => {
     if (!customersTestDatabaseUrl) return;
-    const { db, staff, fixtureIds, cleanup } = createCustomerTestContext(customersTestDatabaseUrl);
+    const { db, organizationId, session, staff, fixtureIds, cleanup } =
+      createCustomerTestContext(customersTestDatabaseUrl);
     afterAll(cleanup);
 
     test("stores customer tags, returns avatarUrl and tags in list, and exposes distinct tag suggestions", async () => {
@@ -87,7 +88,7 @@ describe.skipIf(!customersTestDatabaseUrl)(
         customerId: created.id,
         type: "note",
         body: "Confirmed contract renewal with CFO.",
-        actorId: "staff",
+        actorId: session.user.id,
         actorName: "Staff",
       });
 
@@ -101,6 +102,9 @@ describe.skipIf(!customersTestDatabaseUrl)(
         "restored",
         "note",
       ]);
+      expect(events[0]).toMatchObject({
+        actorName: "Staff",
+      });
     });
 
     test("events endpoints enforce auth and validate customer existence", async () => {
@@ -204,10 +208,11 @@ describe.skipIf(!customersTestDatabaseUrl)(
       // Transaction 2 begins first (earlier transaction_timestamp()), waits for T1
       // to acquire the row lock via update(), blocks on FOR UPDATE, then overwrites T1.
       const t2Promise = db.transaction(async (tx2) => {
-        await customerQueries(tx2 as unknown as typeof db).byId(created.id);
+        await customerQueries(tx2 as unknown as typeof db).byId(organizationId, created.id);
         markT2Started();
         await t1Locked;
         await customerQueries(tx2 as unknown as typeof db).update(
+          organizationId,
           created.id,
           { company: "Second Writer" },
           { id: "staff-2", name: "Staff Two" },
@@ -221,6 +226,7 @@ describe.skipIf(!customersTestDatabaseUrl)(
       // while T2 blocks on FOR UPDATE, then commits first.
       await db.transaction(async (tx1) => {
         await customerQueries(tx1 as unknown as typeof db).update(
+          organizationId,
           created.id,
           { company: "First Writer" },
           { id: "staff-1", name: "Staff One" },

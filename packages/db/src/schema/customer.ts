@@ -9,7 +9,10 @@ import {
   serial,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
+
+import { organization } from "./auth";
 
 export const customerStatus = pgEnum("customer_status", ["active", "inactive", "archived"]);
 
@@ -31,8 +34,11 @@ export const customer = pgTable(
   "customer",
   {
     id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
-    email: text("email").notNull().unique(),
+    email: text("email").notNull(),
     phone: text("phone"),
     company: text("company"),
     status: customerStatus("status").default("active").notNull(),
@@ -51,6 +57,8 @@ export const customer = pgTable(
       .notNull(),
   },
   (table) => [
+    uniqueIndex("customer_org_email_unique").on(table.organizationId, table.email),
+    index("customer_org_created_at_idx").on(table.organizationId, table.createdAt),
     index("customer_name_idx").on(table.name),
     index("customer_created_at_idx").on(table.createdAt),
   ],
@@ -65,6 +73,9 @@ export const customerEvent = pgTable(
   "customer_event",
   {
     id: text("id").primaryKey(),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     customerId: text("customer_id")
       .notNull()
       .references(() => customer.id, { onDelete: "cascade" }),
@@ -84,24 +95,41 @@ export const customerEvent = pgTable(
       .notNull(),
   },
   (table) => [
+    index("customer_event_org_customer_created_idx").on(
+      table.organizationId,
+      table.customerId,
+      table.createdAt,
+      table.seq,
+    ),
     index("customer_event_customer_created_idx").on(table.customerId, table.createdAt, table.seq),
   ],
 );
 
-export const customerRelations = defineRelationsPart({ customer, customerEvent }, (r) => ({
-  customer: {
-    events: r.many.customerEvent({
-      from: r.customer.id,
-      to: r.customerEvent.customerId,
-    }),
-  },
-  customerEvent: {
-    customer: r.one.customer({
-      from: r.customerEvent.customerId,
-      to: r.customer.id,
-    }),
-  },
-}));
+export const customerRelations = defineRelationsPart(
+  { customer, customerEvent, organization },
+  (r) => ({
+    customer: {
+      organization: r.one.organization({
+        from: r.customer.organizationId,
+        to: r.organization.id,
+      }),
+      events: r.many.customerEvent({
+        from: r.customer.id,
+        to: r.customerEvent.customerId,
+      }),
+    },
+    customerEvent: {
+      organization: r.one.organization({
+        from: r.customerEvent.organizationId,
+        to: r.organization.id,
+      }),
+      customer: r.one.customer({
+        from: r.customerEvent.customerId,
+        to: r.customer.id,
+      }),
+    },
+  }),
+);
 
 export type Customer = typeof customer.$inferSelect;
 export type NewCustomer = typeof customer.$inferInsert;

@@ -121,7 +121,7 @@ ensureDomGlobals();
 
 export type SessionData = {
   user: { id: string; name: string; email: string; role?: string };
-  session: { id: string; impersonatedBy?: string | null };
+  session: { id: string; impersonatedBy?: string | null; activeOrganizationId?: string | null };
 };
 
 export type SessionHookState = {
@@ -140,11 +140,19 @@ export type BlockerState =
   | { status: "idle" }
   | { status: "blocked"; proceed: () => void; reset: () => void };
 
+export type OrganizationMock = {
+  id: string;
+  name: string;
+  slug: string;
+  logo?: string | null;
+  createdAt: Date;
+};
+
 function defaultSessionState(): SessionHookState {
   return {
     data: {
       user: { id: "u-1", name: "Ada", email: "ada@example.com", role: "user" },
-      session: { id: "s-1", impersonatedBy: null },
+      session: { id: "s-1", impersonatedBy: null, activeOrganizationId: "default-org" },
     },
     error: null,
     isPending: false,
@@ -155,6 +163,57 @@ function defaultSessionState(): SessionHookState {
 export const chromeMocks = {
   sessionHookState: defaultSessionState(),
   stopImpersonatingImpl: (async () => ({ error: null })) as () => Promise<StopImpersonatingResult>,
+  organizationsState: {
+    data: [
+      {
+        id: "default-org",
+        name: "monorepo-boilerplate",
+        slug: "default",
+        logo: null,
+        createdAt: new Date(Date.UTC(2026, 0, 1)),
+      },
+    ] as OrganizationMock[],
+    isPending: false,
+    refetch: async () => {},
+  },
+  activeOrganizationState: {
+    data: {
+      id: "default-org",
+      name: "monorepo-boilerplate",
+      slug: "default",
+      logo: null,
+      members: [{ id: "m-1", organizationId: "default-org", userId: "u-1", role: "owner" }],
+      invitations: [],
+    } as {
+      id: string;
+      name: string;
+      slug: string;
+      logo?: string | null;
+      members?: Array<{ id: string; organizationId: string; userId: string; role: string }>;
+      invitations?: unknown[];
+    } | null,
+    isPending: false,
+  },
+  activeMemberRoleState: {
+    data: { role: "owner" } as { role: string } | null,
+    isPending: false,
+  },
+  setActiveOrganizationImpl: (async () => ({ data: null, error: null })) as (input: {
+    organizationId: string;
+  }) => Promise<{ data?: unknown; error?: { message?: string } | null }>,
+  createOrganizationImpl: (async (input: { name: string; slug: string }) => ({
+    data: { id: "new-org", name: input.name, slug: input.slug },
+    error: null,
+  })) as (input: { name: string; slug: string }) => Promise<{
+    data?: { id: string; name: string; slug: string } | null;
+    error?: { message?: string } | null;
+  }>,
+  flagValues: {
+    orgCreation: false,
+    customerBulkImport: true,
+    customerExport: true,
+    assistantPanel: true,
+  } as Record<string, boolean>,
   createCustomerImpl: (async () => ({ id: "c-1" })) as (input: unknown) => Promise<unknown>,
   updateCustomerImpl: (async () => ({ id: "c-1" })) as (input: unknown) => Promise<unknown>,
   customerByIdImpl: (async () => null) as (id: string) => Promise<unknown>,
@@ -164,6 +223,45 @@ export const chromeMocks = {
   reset() {
     this.sessionHookState = defaultSessionState();
     this.stopImpersonatingImpl = async () => ({ error: null });
+    this.organizationsState = {
+      data: [
+        {
+          id: "default-org",
+          name: "monorepo-boilerplate",
+          slug: "default",
+          logo: null,
+          createdAt: new Date(Date.UTC(2026, 0, 1)),
+        },
+      ],
+      isPending: false,
+      refetch: async () => {},
+    };
+    this.activeOrganizationState = {
+      data: {
+        id: "default-org",
+        name: "monorepo-boilerplate",
+        slug: "default",
+        logo: null,
+        members: [{ id: "m-1", organizationId: "default-org", userId: "u-1", role: "owner" }],
+        invitations: [],
+      },
+      isPending: false,
+    };
+    this.activeMemberRoleState = {
+      data: { role: "owner" },
+      isPending: false,
+    };
+    this.setActiveOrganizationImpl = async () => ({ data: null, error: null });
+    this.createOrganizationImpl = async (input) => ({
+      data: { id: "new-org", name: input.name, slug: input.slug },
+      error: null,
+    });
+    this.flagValues = {
+      orgCreation: false,
+      customerBulkImport: true,
+      customerExport: true,
+      assistantPanel: true,
+    };
     this.createCustomerImpl = async () => ({ id: "c-1" });
     this.updateCustomerImpl = async () => ({ id: "c-1" });
     this.customerByIdImpl = async () => null;
@@ -181,14 +279,30 @@ mock.module("@/lib/server-url", () => ({
 mock.module("@/lib/auth-client", () => ({
   authClient: {
     useSession: () => chromeMocks.sessionHookState,
+    useListOrganizations: () => chromeMocks.organizationsState,
+    useActiveOrganization: () => chromeMocks.activeOrganizationState,
+    useActiveMemberRole: () => chromeMocks.activeMemberRoleState,
     admin: {
       stopImpersonating: () => chromeMocks.stopImpersonatingImpl(),
+    },
+    organization: {
+      setActive: (input: { organizationId: string }) =>
+        chromeMocks.setActiveOrganizationImpl(input),
+      create: (input: { name: string; slug: string }) => chromeMocks.createOrganizationImpl(input),
     },
   },
 }));
 
 mock.module("@/utils/trpc", () => ({
   trpc: {
+    flags: {
+      evaluate: {
+        queryOptions: ({ key }: { key: string }) => ({
+          queryKey: ["flags", "evaluate", key],
+          queryFn: async () => ({ key, enabled: chromeMocks.flagValues[key] ?? false }),
+        }),
+      },
+    },
     customers: {
       pathFilter: () => ({ queryKey: ["customers"] }),
       byId: {

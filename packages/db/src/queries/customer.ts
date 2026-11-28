@@ -62,6 +62,8 @@ export type CustomerListFacets = {
   tags: Array<{ value: string; count: number }>;
 };
 
+export type NewScopedCustomer = Omit<NewCustomer, "organizationId">;
+
 /**
  * Hard cap on exported Customers. `exportRows` reads one extra row so the API
  * can reject an over-limit export without a separate count query.
@@ -72,14 +74,17 @@ export interface ImportManyResult {
   /** Inserted Customers, in input order. Empty whenever `conflictEmails` is non-empty. */
   created: Customer[];
   /**
-   * Emails that were already stored (any status) when the transaction re-read
-   * them, byte-exact. When this is non-empty the batch was a no-op.
+   * Emails that were already stored (any status) for the Organization when the
+   * transaction re-read them, byte-exact. When this is non-empty the batch was a no-op.
    */
   conflictEmails: string[];
 }
 
 export interface CustomerQueries {
-  list(query: CustomerListQuery): Promise<{
+  list(
+    organizationId: string,
+    query: CustomerListQuery,
+  ): Promise<{
     rows: Customer[];
     rowCount: number;
     facets: CustomerListFacets;
@@ -89,41 +94,52 @@ export interface CustomerQueries {
    * ordered like the list. Returns at most `CUSTOMER_EXPORT_LIMIT + 1` rows so
    * the caller can detect an over-limit export.
    */
-  exportRows(query: CustomerScopeQuery): Promise<CustomerExportRow[]>;
-  byId(id: string): Promise<Customer | null>;
-  create(values: NewCustomer, actor?: CustomerEventActor): Promise<Customer>;
+  exportRows(organizationId: string, query: CustomerScopeQuery): Promise<CustomerExportRow[]>;
+  byId(organizationId: string, id: string): Promise<Customer | null>;
+  create(
+    organizationId: string,
+    values: NewScopedCustomer,
+    actor?: CustomerEventActor,
+  ): Promise<Customer>;
   update(
+    organizationId: string,
     id: string,
-    patch: Partial<NewCustomer>,
+    patch: Partial<NewScopedCustomer>,
     actor?: CustomerEventActor,
   ): Promise<Customer | null>;
   archiveMany(
+    organizationId: string,
     ids: readonly string[],
     actor?: CustomerEventActor,
   ): Promise<{ count: number } | null>;
-  remove(id: string): Promise<{ id: string }>;
-  stats(): Promise<{ total: number; active: number; balanceMinor: number }>;
+  remove(organizationId: string, id: string): Promise<{ id: string } | null>;
+  stats(organizationId: string): Promise<{ total: number; active: number; balanceMinor: number }>;
   /**
-   * Every stored email that matches `emails` byte-for-byte. Archived Customers
-   * are included: the unique index behind them still blocks a re-import.
+   * Every stored email in the Organization that matches `emails` byte-for-byte.
+   * Archived Customers are included: the unique index behind them still blocks a re-import.
    */
-  existingEmails(emails: readonly string[]): Promise<Set<string>>;
+  existingEmails(organizationId: string, emails: readonly string[]): Promise<Set<string>>;
   /**
    * Revalidates and inserts inside one transaction. All-or-nothing: if any input
-   * email is already stored the transaction inserts nothing and names every
-   * conflicting email, so an existing Customer is never updated and a partial
-   * batch can never be committed.
+   * email is already stored for the Organization the transaction inserts nothing
+   * and names every conflicting email, so an existing Customer is never updated
+   * and a partial batch can never be committed.
    */
-  importMany(rows: readonly NewCustomer[], actor?: CustomerEventActor): Promise<ImportManyResult>;
-  listEvents(customerId: string): Promise<CustomerEvent[]>;
+  importMany(
+    organizationId: string,
+    rows: readonly NewScopedCustomer[],
+    actor?: CustomerEventActor,
+  ): Promise<ImportManyResult>;
+  listEvents(organizationId: string, customerId: string): Promise<CustomerEvent[]>;
   addNote(
+    organizationId: string,
     input: { customerId: string; body: string },
     actor?: CustomerEventActor,
   ): Promise<CustomerEvent | null>;
-  distinctTags(): Promise<string[]>;
+  distinctTags(organizationId: string): Promise<string[]>;
 }
 
-/** Postgres unique-violation, raised by the `customer_email_unique` index. */
+/** Postgres unique-violation, raised by the `customer_org_email_unique` index. */
 export const UNIQUE_VIOLATION = "23505";
 
 /**
@@ -165,6 +181,7 @@ function actorFields(actor?: CustomerEventActor) {
 }
 
 function buildEvent(
+  organizationId: string,
   customerId: string,
   type: NewCustomerEvent["type"],
   summary: string,
@@ -173,6 +190,7 @@ function buildEvent(
 ): NewCustomerEvent {
   return {
     id: crypto.randomUUID(),
+    organizationId,
     customerId,
     type,
     ...actorFields(actor),
@@ -251,12 +269,17 @@ function customerStatusCondition({
  * Shared `where` for the list and the export, so the two criteria cannot drift.
  */
 export function customerScopeWhere({
+  organizationId,
   search,
   status = "all",
   statuses,
   tags,
-}: Pick<CustomerScopeQuery, "search" | "status" | "statuses" | "tags">) {
+}: { organizationId: string } & Pick<
+  CustomerScopeQuery,
+  "search" | "status" | "statuses" | "tags"
+>) {
   const conditions = [
+    eq(customer.organizationId, organizationId),
     ...customerSearchAndTagConditions({ search, tags }),
     customerStatusCondition({ status, statuses }),
   ];
@@ -277,21 +300,26 @@ export function customerScopeOrderBy({
 
 export function customerQueries(db: Database): CustomerQueries {
   return {
-    async list({
-      pageIndex,
-      pageSize,
-      search,
-      status = "all",
-      statuses,
-      tags,
-      sortBy,
-      sortDir,
-    }: CustomerListQuery) {
-      const where = customerScopeWhere({ search, status, statuses, tags });
-      const statusFacetConditions = customerSearchAndTagConditions({ search, tags });
-      const statusFacetWhere =
-        statusFacetConditions.length > 0 ? and(...statusFacetConditions) : undefined;
-      const tagFacetWhere = customerScopeWhere({ search, status, statuses });
+    async list(
+      organizationId: string,
+      {
+        pageIndex,
+        pageSize,
+        search,
+        status = "all",
+        statuses,
+        tags,
+        sortBy,
+        sortDir,
+      }: CustomerListQuery,
+    ) {
+      const where = customerScopeWhere({ organizationId, search, status, statuses, tags });
+      const statusFacetConditions = [
+        eq(customer.organizationId, organizationId),
+        ...customerSearchAndTagConditions({ search, tags }),
+      ];
+      const statusFacetWhere = and(...statusFacetConditions);
+      const tagFacetWhere = customerScopeWhere({ organizationId, search, status, statuses });
       const orderBy = customerScopeOrderBy({ sortBy, sortDir });
 
       const [rows, totals, statusRows, allTagsResult, tagCountRows] = await Promise.all([
@@ -309,7 +337,7 @@ export function customerQueries(db: Database): CustomerQueries {
           .where(statusFacetWhere)
           .groupBy(customer.status),
         db.execute<{ tag: string }>(
-          sql`select distinct tag from ${customer}, unnest(${customer.tags}) as tag order by tag asc`,
+          sql`select distinct tag from ${customer}, unnest(${customer.tags}) as tag where ${customer.organizationId} = ${organizationId} order by tag asc`,
         ),
         db
           .select({
@@ -347,7 +375,10 @@ export function customerQueries(db: Database): CustomerQueries {
       };
     },
 
-    async exportRows({ search, status = "all", statuses, tags, sortBy, sortDir }) {
+    async exportRows(
+      organizationId: string,
+      { search, status = "all", statuses, tags, sortBy, sortDir },
+    ) {
       return db
         .select({
           name: customer.name,
@@ -360,19 +391,24 @@ export function customerQueries(db: Database): CustomerQueries {
           notes: customer.notes,
         })
         .from(customer)
-        .where(customerScopeWhere({ search, status, statuses, tags }))
+        .where(customerScopeWhere({ organizationId, search, status, statuses, tags }))
         .orderBy(...customerScopeOrderBy({ sortBy, sortDir }))
         .limit(CUSTOMER_EXPORT_LIMIT + 1);
     },
 
-    async byId(id: string) {
-      const [row] = await db.select().from(customer).where(eq(customer.id, id)).limit(1);
+    async byId(organizationId: string, id: string) {
+      const [row] = await db
+        .select()
+        .from(customer)
+        .where(and(eq(customer.id, id), eq(customer.organizationId, organizationId)))
+        .limit(1);
       return row ?? null;
     },
 
-    async create(values: NewCustomer, actor?: CustomerEventActor) {
+    async create(organizationId: string, values: NewScopedCustomer, actor?: CustomerEventActor) {
       const normalizedValues: NewCustomer = {
         ...values,
+        organizationId,
         tags: normalizeTags(values.tags),
       };
 
@@ -381,7 +417,7 @@ export function customerQueries(db: Database): CustomerQueries {
         if (!row) throw new Error("Customer insert returned no row");
 
         await tx.insert(customerEvent).values(
-          buildEvent(row.id, "created", "Created customer", actor, {
+          buildEvent(organizationId, row.id, "created", "Created customer", actor, {
             metadata: {
               status: row.status,
               ...(row.tags.length > 0 ? { tags: row.tags } : {}),
@@ -393,7 +429,12 @@ export function customerQueries(db: Database): CustomerQueries {
       });
     },
 
-    async update(id: string, patch: Partial<NewCustomer>, actor?: CustomerEventActor) {
+    async update(
+      organizationId: string,
+      id: string,
+      patch: Partial<NewScopedCustomer>,
+      actor?: CustomerEventActor,
+    ) {
       const normalizedPatch: Partial<NewCustomer> = {
         ...patch,
         ...(patch.tags !== undefined ? { tags: normalizeTags(patch.tags) } : {}),
@@ -403,7 +444,7 @@ export function customerQueries(db: Database): CustomerQueries {
         const [existing] = await tx
           .select()
           .from(customer)
-          .where(eq(customer.id, id))
+          .where(and(eq(customer.id, id), eq(customer.organizationId, organizationId)))
           .for("update");
         if (!existing) return null;
         if (Object.keys(normalizedPatch).length === 0) return existing;
@@ -411,7 +452,7 @@ export function customerQueries(db: Database): CustomerQueries {
         const [updated] = await tx
           .update(customer)
           .set(normalizedPatch)
-          .where(eq(customer.id, id))
+          .where(and(eq(customer.id, id), eq(customer.organizationId, organizationId)))
           .returning();
         if (!updated) return null;
 
@@ -420,13 +461,13 @@ export function customerQueries(db: Database): CustomerQueries {
         if (existing.avatarUrl !== updated.avatarUrl) {
           if (updated.avatarUrl === null) {
             eventsToInsert.push(
-              buildEvent(id, "avatar_removed", "Removed avatar", actor, {
+              buildEvent(organizationId, id, "avatar_removed", "Removed avatar", actor, {
                 metadata: { previousAvatarUrl: existing.avatarUrl },
               }),
             );
           } else {
             eventsToInsert.push(
-              buildEvent(id, "avatar_updated", "Updated avatar", actor, {
+              buildEvent(organizationId, id, "avatar_updated", "Updated avatar", actor, {
                 metadata: { avatarUrl: updated.avatarUrl },
               }),
             );
@@ -438,16 +479,23 @@ export function customerQueries(db: Database): CustomerQueries {
           if (updated.status === "archived") {
             statusHandledByLifecycle = true;
             eventsToInsert.push(
-              buildEvent(id, "archived", "Archived customer", actor, {
+              buildEvent(organizationId, id, "archived", "Archived customer", actor, {
                 metadata: { from: existing.status, to: "archived" },
               }),
             );
           } else if (existing.status === "archived") {
             statusHandledByLifecycle = true;
             eventsToInsert.push(
-              buildEvent(id, "restored", `Restored customer as ${updated.status}`, actor, {
-                metadata: { from: "archived", to: updated.status },
-              }),
+              buildEvent(
+                organizationId,
+                id,
+                "restored",
+                `Restored customer as ${updated.status}`,
+                actor,
+                {
+                  metadata: { from: "archived", to: updated.status },
+                },
+              ),
             );
           }
         }
@@ -467,7 +515,7 @@ export function customerQueries(db: Database): CustomerQueries {
 
         if (Object.keys(changes).length > 0) {
           eventsToInsert.push(
-            buildEvent(id, "updated", "Updated customer details", actor, {
+            buildEvent(organizationId, id, "updated", "Updated customer details", actor, {
               metadata: { changes },
             }),
           );
@@ -481,7 +529,7 @@ export function customerQueries(db: Database): CustomerQueries {
       });
     },
 
-    async archiveMany(ids, actor?: CustomerEventActor) {
+    async archiveMany(organizationId: string, ids, actor?: CustomerEventActor) {
       const distinct = [...new Set(ids)];
       return db.transaction(async (tx) => {
         // Lock in a consistent order so a concurrent delete or archive cannot
@@ -489,7 +537,7 @@ export function customerQueries(db: Database): CustomerQueries {
         const rows = await tx
           .select({ id: customer.id, status: customer.status })
           .from(customer)
-          .where(inArray(customer.id, distinct))
+          .where(and(eq(customer.organizationId, organizationId), inArray(customer.id, distinct)))
           .orderBy(asc(customer.id))
           .for("update");
         if (rows.length !== distinct.length) return null;
@@ -499,11 +547,17 @@ export function customerQueries(db: Database): CustomerQueries {
           await tx
             .update(customer)
             .set({ status: "archived" })
-            .where(and(inArray(customer.id, distinct), ne(customer.status, "archived")));
+            .where(
+              and(
+                eq(customer.organizationId, organizationId),
+                inArray(customer.id, distinct),
+                ne(customer.status, "archived"),
+              ),
+            );
 
           await tx.insert(customerEvent).values(
             archivable.map((row) =>
-              buildEvent(row.id, "archived", "Archived customer", actor, {
+              buildEvent(organizationId, row.id, "archived", "Archived customer", actor, {
                 metadata: { from: row.status, to: "archived" },
               }),
             ),
@@ -514,19 +568,23 @@ export function customerQueries(db: Database): CustomerQueries {
       });
     },
 
-    async remove(id: string) {
-      await db.delete(customer).where(eq(customer.id, id));
-      return { id };
+    async remove(organizationId: string, id: string) {
+      const [deleted] = await db
+        .delete(customer)
+        .where(and(eq(customer.id, id), eq(customer.organizationId, organizationId)))
+        .returning({ id: customer.id });
+      return deleted ?? null;
     },
 
-    async stats() {
+    async stats(organizationId: string) {
       const [totals] = await db
         .select({
           total: count(),
           active: count(sql`case when ${customer.status} = 'active' then 1 end`),
           balanceMinor: sum(customer.balanceMinor),
         })
-        .from(customer);
+        .from(customer)
+        .where(eq(customer.organizationId, organizationId));
 
       return {
         total: totals?.total ?? 0,
@@ -535,16 +593,18 @@ export function customerQueries(db: Database): CustomerQueries {
       };
     },
 
-    async existingEmails(emails) {
+    async existingEmails(organizationId: string, emails) {
       if (emails.length === 0) return new Set<string>();
       const rows = await db
         .select({ email: customer.email })
         .from(customer)
-        .where(inArray(customer.email, [...emails]));
+        .where(
+          and(eq(customer.organizationId, organizationId), inArray(customer.email, [...emails])),
+        );
       return new Set(rows.map((row) => row.email));
     },
 
-    async importMany(rows, actor?: CustomerEventActor) {
+    async importMany(organizationId: string, rows, actor?: CustomerEventActor) {
       if (rows.length === 0) return { created: [], conflictEmails: [] };
 
       const emails = [...new Set(rows.map((row) => row.email))];
@@ -553,14 +613,16 @@ export function customerQueries(db: Database): CustomerQueries {
       );
 
       try {
-        // One transaction: re-read the stored emails for this batch, then insert
-        // all of it. Any conflict aborts before the INSERT runs, so the batch is
-        // all-or-nothing and no existing Customer is touched.
+        // One transaction: re-read the stored emails for this Organization, then
+        // insert all of it. Any conflict aborts before the INSERT runs, so the batch
+        // is all-or-nothing and no existing Customer is touched.
         return await db.transaction(async (tx) => {
           const stored = await tx
             .select({ email: customer.email })
             .from(customer)
-            .where(inArray(customer.email, emails))
+            .where(
+              and(eq(customer.organizationId, organizationId), inArray(customer.email, emails)),
+            )
             .orderBy(asc(customer.email))
             .for("update");
           if (stored.length > 0) {
@@ -569,13 +631,19 @@ export function customerQueries(db: Database): CustomerQueries {
 
           const created = await tx
             .insert(customer)
-            .values(rows.map((row) => ({ ...row, tags: normalizeTags(row.tags) })))
+            .values(
+              rows.map((row) => ({
+                ...row,
+                organizationId,
+                tags: normalizeTags(row.tags),
+              })),
+            )
             .returning();
 
           if (created.length > 0) {
             await tx.insert(customerEvent).values(
               created.map((row) =>
-                buildEvent(row.id, "created", "Imported customer", actor, {
+                buildEvent(organizationId, row.id, "created", "Imported customer", actor, {
                   metadata: { source: "import", status: row.status },
                 }),
               ),
@@ -593,7 +661,7 @@ export function customerQueries(db: Database): CustomerQueries {
         const nowStored = await db
           .select({ email: customer.email })
           .from(customer)
-          .where(inArray(customer.email, emails));
+          .where(and(eq(customer.organizationId, organizationId), inArray(customer.email, emails)));
         const conflictEmails = new Set([
           ...duplicatedInBatch,
           ...nowStored.map((row) => row.email),
@@ -602,35 +670,40 @@ export function customerQueries(db: Database): CustomerQueries {
       }
     },
 
-    async listEvents(customerId: string) {
+    async listEvents(organizationId: string, customerId: string) {
       return db
         .select()
         .from(customerEvent)
-        .where(eq(customerEvent.customerId, customerId))
+        .where(
+          and(
+            eq(customerEvent.organizationId, organizationId),
+            eq(customerEvent.customerId, customerId),
+          ),
+        )
         .orderBy(asc(customerEvent.createdAt), asc(customerEvent.seq));
     },
 
-    async addNote({ customerId, body }, actor?: CustomerEventActor) {
+    async addNote(organizationId: string, { customerId, body }, actor?: CustomerEventActor) {
       return db.transaction(async (tx) => {
         const [existing] = await tx
           .select({ id: customer.id })
           .from(customer)
-          .where(eq(customer.id, customerId))
+          .where(and(eq(customer.id, customerId), eq(customer.organizationId, organizationId)))
           .limit(1);
         if (!existing) return null;
 
         const [event] = await tx
           .insert(customerEvent)
-          .values(buildEvent(customerId, "note", "Added a note", actor, { body }))
+          .values(buildEvent(organizationId, customerId, "note", "Added a note", actor, { body }))
           .returning();
         if (!event) throw new Error("Customer event insert returned no row");
         return event;
       });
     },
 
-    async distinctTags() {
+    async distinctTags(organizationId: string) {
       const result = await db.execute<{ tag: string }>(
-        sql`select distinct tag from ${customer}, unnest(${customer.tags}) as tag order by tag asc`,
+        sql`select distinct tag from ${customer}, unnest(${customer.tags}) as tag where ${customer.organizationId} = ${organizationId} order by tag asc`,
       );
       return result.rows.map((row) => row.tag);
     },
