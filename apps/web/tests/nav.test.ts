@@ -57,15 +57,20 @@ describe("navMain & navShortcuts active resolution", () => {
     expect(activeMainItem("/dashboard")?.title).toBe("Dashboard");
     expect(activeMainItem("/customers")?.title).toBe("Customers");
     expect(activeMainItem("/settings")?.title).toBe("Customers");
-    expect(activeMainItem("/demo/fields")?.title).toBe("Reference");
-    expect(activeMainItem("/demo/saas")?.title).toBe("Reference");
 
-    expect(resolveActiveRoute("/demo/fields", navShortcuts)?.name).toBe("Fields");
-    expect(resolveActiveRoute("/demo/blocks", navShortcuts)?.name).toBe("Blocks");
-    expect(resolveActiveRoute("/demo/kanban", navShortcuts)?.name).toBe("Kanban");
-    expect(resolveActiveRoute("/demo/calendar", navShortcuts)?.name).toBe("Calendar");
-    expect(resolveActiveRoute("/demo/tree", navShortcuts)?.name).toBe("Tree");
-    expect(resolveActiveRoute("/demo/saas", navShortcuts)?.name).toBe("SaaS");
+    if (navShortcuts.length > 0) {
+      expect(activeMainItem("/demo/fields")?.title).toBe("Reference");
+      expect(activeMainItem("/demo/saas")?.title).toBe("Reference");
+
+      expect(resolveActiveRoute("/demo/fields", navShortcuts)?.name).toBe("Fields");
+      expect(resolveActiveRoute("/demo/blocks", navShortcuts)?.name).toBe("Blocks");
+      expect(resolveActiveRoute("/demo/kanban", navShortcuts)?.name).toBe("Kanban");
+      expect(resolveActiveRoute("/demo/calendar", navShortcuts)?.name).toBe("Calendar");
+      expect(resolveActiveRoute("/demo/tree", navShortcuts)?.name).toBe("Tree");
+      expect(resolveActiveRoute("/demo/saas", navShortcuts)?.name).toBe("SaaS");
+    } else {
+      expect(activeMainItem("/demo/fields")).toBeUndefined();
+    }
   });
 
   test("does not depend on removed static isActive config", () => {

@@ -9,6 +9,7 @@ import {
   MAX_CUSTOMER_FILTER_TAG_LENGTH,
   MAX_CUSTOMER_FILTER_TAGS,
 } from "../packages/api/src/customer-filter-limits";
+import { DEFAULT_ORGANIZATION } from "../packages/db/src/default-org";
 
 const root = resolve(import.meta.dir, "..");
 const caseIds = ["focus", "export-cancel", "import-response-loss", "unicode-tag-reload"] as const;
@@ -224,8 +225,8 @@ async function seedUnicodeTags(databaseUrl: string) {
   const sql = new SQL(databaseUrl);
   try {
     await sql`
-      INSERT INTO customer (id, name, email, tags)
-      VALUES ('unicode-tags', ${unicodeSearch}, 'unicode-tags@example.test', ${sql.array(unicodeTags, "text")})
+      INSERT INTO customer (id, organization_id, name, email, tags)
+      VALUES ('unicode-tags', ${DEFAULT_ORGANIZATION.id}, ${unicodeSearch}, 'unicode-tags@example.test', ${sql.array(unicodeTags, "text")})
     `;
   } finally {
     await sql.close();

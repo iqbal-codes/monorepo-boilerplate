@@ -29,6 +29,7 @@ import {
   customerExportRequest,
   useCustomerExportCancel,
 } from "@/lib/customer-export";
+import { useFlag } from "@/lib/use-flag";
 
 const EXPORT_FORMATS = [
   { format: "xlsx", label: "Export Excel (.xlsx)" },
@@ -102,6 +103,8 @@ export const CustomerPageActions = memo(function CustomerPageActions({
   const actionsTriggerRef = useRef<HTMLButtonElement>(null);
   const exportCancelSignal = useCustomerExportCancel();
   const feedbackListenerRef = useRef<((feedback: ExportFeedback) => void) | null>(null);
+  const { enabled: canImport } = useFlag("customerBulkImport");
+  const { enabled: canExport } = useFlag("customerExport");
 
   const handleFeedbackChange = useCallback((next: ExportFeedback) => {
     feedbackListenerRef.current?.(next);
@@ -134,62 +137,70 @@ export const CustomerPageActions = memo(function CustomerPageActions({
   return (
     <div className="flex min-w-0 flex-col items-end gap-1">
       <div className="flex items-center gap-2">
-        <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-          <DropdownMenuTrigger
-            render={
-              <Button
-                ref={actionsTriggerRef}
-                type="button"
-                variant="outline"
-                size="sm"
-                aria-label="More customer actions"
-                aria-busy={exportAction.busy || undefined}
-              />
-            }
-          >
-            {exportAction.busy ? (
-              <Spinner data-icon="inline-start" aria-hidden />
-            ) : (
-              <MoreHorizontalIcon className="sm:hidden" aria-hidden />
-            )}
-            <span className="hidden sm:inline">Actions</span>
-            <ChevronDownIcon className="hidden sm:inline" data-icon="inline-end" aria-hidden />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-60">
-            <DropdownMenuGroup>
-              <DropdownMenuItem
-                onClick={() => {
-                  setMenuOpen(false);
-                  setImportOpen(true);
-                }}
-              >
-                <UploadIcon aria-hidden />
-                Import CSV / Excel
-              </DropdownMenuItem>
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <DropdownMenuGroup>
-              <DropdownMenuLabel>Export</DropdownMenuLabel>
-              {EXPORT_FORMATS.map((option) => (
-                <DropdownMenuItem
-                  key={option.format}
-                  disabled={exportAction.busy}
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void exportAction.start(option.format);
-                  }}
-                >
-                  <DownloadIcon aria-hidden />
-                  {option.label}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-            <DropdownMenuSeparator />
-            <p className="px-3 py-1.5 text-xs leading-snug text-muted-foreground">
-              Excel preserves literal text and balances; CSV escaping may change literal text.
-            </p>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {canImport || canExport ? (
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger
+              render={
+                <Button
+                  ref={actionsTriggerRef}
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-label="More customer actions"
+                  aria-busy={exportAction.busy || undefined}
+                />
+              }
+            >
+              {exportAction.busy ? (
+                <Spinner data-icon="inline-start" aria-hidden />
+              ) : (
+                <MoreHorizontalIcon className="sm:hidden" aria-hidden />
+              )}
+              <span className="hidden sm:inline">Actions</span>
+              <ChevronDownIcon className="hidden sm:inline" data-icon="inline-end" aria-hidden />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-60">
+              {canImport ? (
+                <DropdownMenuGroup>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setImportOpen(true);
+                    }}
+                  >
+                    <UploadIcon aria-hidden />
+                    Import CSV / Excel
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              ) : null}
+              {canImport && canExport ? <DropdownMenuSeparator /> : null}
+              {canExport ? (
+                <>
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>Export</DropdownMenuLabel>
+                    {EXPORT_FORMATS.map((option) => (
+                      <DropdownMenuItem
+                        key={option.format}
+                        disabled={exportAction.busy}
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void exportAction.start(option.format);
+                        }}
+                      >
+                        <DownloadIcon aria-hidden />
+                        {option.label}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuGroup>
+                  <DropdownMenuSeparator />
+                  <p className="px-3 py-1.5 text-xs leading-snug text-muted-foreground">
+                    Excel preserves literal text and balances; CSV escaping may change literal text.
+                  </p>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : null}
 
         <Button size="sm" onClick={onNewCustomer}>
           <PlusIcon data-icon="inline-start" aria-hidden />
@@ -197,14 +208,16 @@ export const CustomerPageActions = memo(function CustomerPageActions({
         </Button>
       </div>
 
-      <CustomerImport
-        open={importOpen}
-        onOpenChange={setImportOpen}
-        hideTrigger
-        returnFocusRef={actionsTriggerRef}
-        cancelSignal={exportCancelSignal}
-        onImported={onImported}
-      />
+      {canImport ? (
+        <CustomerImport
+          open={importOpen}
+          onOpenChange={setImportOpen}
+          hideTrigger
+          returnFocusRef={actionsTriggerRef}
+          cancelSignal={exportCancelSignal}
+          onImported={onImported}
+        />
+      ) : null}
 
       <CustomerExportFeedback onBind={bindFeedback} />
     </div>

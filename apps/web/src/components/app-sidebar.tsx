@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { Link, useRouter } from "@tanstack/react-router";
 import { SearchIcon } from "lucide-react";
@@ -43,10 +43,16 @@ export function AppSidebar({
   onOpenCommandCenter: (launcher?: HTMLElement | null) => void;
   onOpenSettings: () => void;
 }) {
-  const { state } = useSidebar();
+  const { state, isMobile, setOpenMobile } = useSidebar();
   const queryClient = useQueryClient();
   const router = useRouter();
   const [createOrgOpen, setCreateOrgOpen] = useState(false);
+
+  useEffect(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }, [currentPath, isMobile, setOpenMobile]);
 
   const { data: session, refetch: refetchSession } = authClient.useSession();
   const {

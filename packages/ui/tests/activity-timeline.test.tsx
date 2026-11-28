@@ -250,6 +250,50 @@ describe("ActivityTimeline", () => {
     }
   });
 
+  test("ActivityTimelineComposer blocks empty/whitespace notes and prevents duplicate rapid submits", async () => {
+    const submitted: string[] = [];
+    const deferred = Promise.withResolvers<void>();
+    const view = await renderInDom(
+      <ActivityTimelineComposer
+        onSubmit={async (body) => {
+          submitted.push(body);
+          await deferred.promise;
+        }}
+      />,
+    );
+
+    try {
+      const textarea = view.host.querySelector<HTMLTextAreaElement>("textarea")!;
+      const submitBtn = view.host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+
+      // Empty and whitespace-only drafts keep submit disabled.
+      expect(submitBtn.disabled).toBe(true);
+      await act(async () => {
+        setTextAreaValue(textarea, "   \n  ");
+      });
+      expect(submitBtn.disabled).toBe(true);
+
+      // Same-frame rapid double clicks only fire one submission.
+      await act(async () => {
+        setTextAreaValue(textarea, "Important note");
+      });
+      expect(submitBtn.disabled).toBe(false);
+      await act(async () => {
+        submitBtn.click();
+        submitBtn.click();
+      });
+      expect(submitted).toEqual(["Important note"]);
+
+      await act(async () => {
+        deferred.resolve();
+        await Promise.resolve();
+      });
+      expect(textarea.value).toBe("");
+    } finally {
+      await view.cleanup();
+    }
+  });
+
   test("renders caller-supplied event icon and iconClassName without domain coupling", async () => {
     const view = await renderInDom(
       <ActivityTimeline

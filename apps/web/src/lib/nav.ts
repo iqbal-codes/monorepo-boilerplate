@@ -78,7 +78,12 @@ export const navShortcuts: NavShortcut[] = [
   { name: "SaaS", to: "/demo/saas", icon: LayersIcon },
 ];
 
-export const REFERENCE_SECTION = { title: "Reference", to: "/demo/blocks" as NavRoute };
+export const REFERENCE_SECTION: { title: string; to: NavRoute } | undefined = navShortcuts[0]
+  ? {
+      title: "Reference",
+      to: (navShortcuts.find((item) => item.name === "Blocks") ?? navShortcuts[0]).to,
+    }
+  : undefined;
 
 /** Returns true when `pathname` matches `to` directly or as a nested child route. */
 export function isRouteActive(pathname: string, to: string): boolean {

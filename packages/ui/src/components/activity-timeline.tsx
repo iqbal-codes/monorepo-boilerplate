@@ -315,13 +315,15 @@ export function ActivityTimelineComposer({
   const [draft, setDraft] = React.useState("");
   const [localPending, setLocalPending] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const submittingRef = React.useRef(false);
 
   const isBusy = pending || localPending;
   const trimmed = draft.trim();
   const canSubmit = !disabled && !isBusy && trimmed.length > 0;
 
   async function submitDraft() {
-    if (!canSubmit) return;
+    if (!canSubmit || submittingRef.current) return;
+    submittingRef.current = true;
     setError(null);
     setLocalPending(true);
     try {
@@ -330,6 +332,7 @@ export function ActivityTimelineComposer({
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not add note.");
     } finally {
+      submittingRef.current = false;
       setLocalPending(false);
     }
   }

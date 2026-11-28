@@ -11,10 +11,11 @@ import {
   DataTable,
   type SortingState,
 } from "@monorepo-boilerplate/ui/components/data-table";
+import { ListToolbar } from "@monorepo-boilerplate/ui/components/list-toolbar";
 import { StatusBadge } from "@monorepo-boilerplate/ui/components/status-badge";
 import { VirtualList } from "@monorepo-boilerplate/ui/components/virtual-list";
-import { formatMoney } from "@monorepo-boilerplate/ui/lib/format";
-import { useState } from "react";
+import { formatMoney, formatNumber } from "@monorepo-boilerplate/ui/lib/format";
+import { useDeferredValue, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 type LedgerRow = {
@@ -66,6 +67,19 @@ function LedgerStatus({ status }: { status: LedgerRow["status"] }) {
 
 export function VirtualizedTablePreview() {
   const [sorting, setSorting] = useState<SortingState>([]);
+  const [searchInput, setSearchInput] = useState("");
+  const deferredSearch = useDeferredValue(searchInput);
+  const filteredRows = useMemo(() => {
+    const term = deferredSearch.trim().toLowerCase();
+    if (!term) return LEDGER_10K;
+    return LEDGER_10K.filter(
+      (row) =>
+        row.entryCode.toLowerCase().includes(term) ||
+        row.account.toLowerCase().includes(term) ||
+        row.status.toLowerCase().includes(term),
+    );
+  }, [deferredSearch]);
+
   return (
     <Card className="min-w-0">
       <CardHeader>
@@ -74,9 +88,19 @@ export function VirtualizedTablePreview() {
           Opt-in <code>@tanstack/react-virtual</code> row windowing with sticky header.
         </CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="flex flex-col gap-3">
+        <ListToolbar
+          search={{
+            label: "Search virtualized ledger",
+            placeholder: "Search entry, account, or status",
+            value: searchInput,
+            onChange: setSearchInput,
+            onClear: () => setSearchInput(""),
+          }}
+          resultLabel={`${formatNumber(filteredRows.length)} rows`}
+        />
         <DataTable
-          data={LEDGER_10K}
+          data={filteredRows}
           columns={ledgerColumns}
           getRowId={(row) => row.id}
           density="compact"
