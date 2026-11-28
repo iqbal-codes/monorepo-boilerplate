@@ -219,15 +219,17 @@ try {
       VALUES ('beta-cust-1', ${ORG_B_ID}, ${ORG_B_CUSTOMER_NAME}, 'beta-only@example.test', 'active', 4200, 'USD', ${sql.array(["beta-only"], "text")})
     `;
 
-    // Org A (default-org): orgCreation=true, customerBulkImport=true, customerExport=true
-    // Org B (org-b): orgCreation=false, customerBulkImport=false, customerExport=false
+    // Org A (default-org): orgCreation=true, customerBulkImport=true, customerExport=true, assistantPanel=true
+    // Org B (org-b): orgCreation=false, customerBulkImport=false, customerExport=false, assistantPanel=false
     const flagPairs: Array<[string, string, boolean]> = [
       [DEFAULT_ORGANIZATION.id, "orgCreation", true],
       [DEFAULT_ORGANIZATION.id, "customerBulkImport", true],
       [DEFAULT_ORGANIZATION.id, "customerExport", true],
+      [DEFAULT_ORGANIZATION.id, "assistantPanel", true],
       [ORG_B_ID, "orgCreation", false],
       [ORG_B_ID, "customerBulkImport", false],
       [ORG_B_ID, "customerExport", false],
+      [ORG_B_ID, "assistantPanel", false],
     ];
     for (const [orgId, flagKey, enabled] of flagPairs) {
       await sql`
@@ -622,6 +624,7 @@ try {
     try {
       await page.goto(new URL("/customers", webUrl).href);
       await page.getByRole("button", { name: "More customer actions" }).waitFor();
+      await page.getByRole("button", { name: "Open assistant" }).waitFor();
       assert.equal(await page.getByText(ORG_B_CUSTOMER_NAME).count(), 0);
 
       // Switch to Org B in OrganizationSwitcher without manual reload
@@ -638,22 +641,80 @@ try {
       await page
         .getByRole("button", { name: "More customer actions" })
         .waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "Open assistant" }).waitFor({ state: "hidden" });
 
       await page.locator('[data-slot="organization-switcher-trigger"]').click();
       assert.equal(await page.getByText("Create organization").count(), 0);
       await page.keyboard.press("Escape");
 
-      // Direct gated RPC fails with 403/FORBIDDEN in Org B
-      const exportStatus = await page.evaluate(async (api) => {
-        const res = await fetch(
-          `${api}/trpc/customers.export?input=${encodeURIComponent(JSON.stringify({ json: {} }))}`,
-          {
-            credentials: "include",
-          },
-        );
-        return res.status;
+      // Direct gated RPC & HTTP endpoints fail with 403/FORBIDDEN in Org B
+      const gatedStatuses = await page.evaluate(async (api) => {
+        const [exportRes, orgCreateRes, modelsRes, titleRes, chatRes, threadsRes] =
+          await Promise.all([
+            fetch(
+              `${api}/trpc/customers.export?input=${encodeURIComponent(JSON.stringify({ json: {} }))}`,
+              { credentials: "include" },
+            ),
+            fetch(`${api}/api/auth/organization/create`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ name: "Blocked Org", slug: "blocked-org" }),
+            }),
+            fetch(`${api}/api/chat/models`, { credentials: "include" }),
+            fetch(`${api}/api/chat/title`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ messages: [{ role: "user", text: "Blocked" }] }),
+            }),
+            fetch(`${api}/api/chat`, {
+              method: "POST",
+              credentials: "include",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ messages: [] }),
+            }),
+            fetch(`${api}/trpc/assistant.listThreads`, { credentials: "include" }),
+          ]);
+        return {
+          exportStatus: exportRes.status,
+          orgCreateStatus: orgCreateRes.status,
+          modelsStatus: modelsRes.status,
+          titleStatus: titleRes.status,
+          chatStatus: chatRes.status,
+          threadsStatus: threadsRes.status,
+        };
       }, apiUrl);
-      assert.equal(exportStatus, 403, "Disabled customerExport flag must reject export procedure");
+      assert.equal(
+        gatedStatuses.exportStatus,
+        403,
+        "Disabled customerExport flag must reject export procedure",
+      );
+      assert.equal(
+        gatedStatuses.orgCreateStatus,
+        403,
+        "Disabled orgCreation flag must reject POST /api/auth/organization/create",
+      );
+      assert.equal(
+        gatedStatuses.modelsStatus,
+        403,
+        "Disabled assistantPanel flag must reject GET /api/chat/models",
+      );
+      assert.equal(
+        gatedStatuses.titleStatus,
+        403,
+        "Disabled assistantPanel flag must reject POST /api/chat/title",
+      );
+      assert.equal(
+        gatedStatuses.chatStatus,
+        403,
+        "Disabled assistantPanel flag must reject POST /api/chat",
+      );
+      assert.equal(
+        gatedStatuses.threadsStatus,
+        403,
+        "Disabled assistantPanel flag must reject trpc.assistant.listThreads",
+      );
 
       // Switch back to Org A so user session returns cleanly to default-org
       await page.locator('[data-slot="organization-switcher-trigger"]').click();
@@ -662,6 +723,7 @@ try {
         .getByRole("option", { name: new RegExp(DEFAULT_ORGANIZATION.name) })
         .click();
       await page.getByRole("button", { name: "More customer actions" }).waitFor();
+      await page.getByRole("button", { name: "Open assistant" }).waitFor();
     } finally {
       await context.close();
     }

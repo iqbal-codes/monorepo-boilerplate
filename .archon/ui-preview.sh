@@ -224,6 +224,64 @@ if [ "$WITH_API" = "1" ]; then
     -H "Origin: $WEB_URL" \
     -d "{\"name\":\"Dev User\",\"email\":\"$E2E_EMAIL\",\"password\":\"$E2E_PASSWORD\"}" || true
 
+  if [ "$EPHEMERAL_DB" = "1" ]; then
+    E2E_ADMIN_EMAIL="${PREVIEW_E2E_ADMIN_EMAIL:-admin@example.com}"
+    E2E_ADMIN_PASSWORD="${PREVIEW_E2E_ADMIN_PASSWORD:-Password123!}"
+    curl -s -o /dev/null -X POST "http://127.0.0.1:$API_PORT/api/auth/sign-up/email" \
+      -H "Content-Type: application/json" \
+      -H "Origin: $WEB_URL" \
+      -d "{\"name\":\"Admin User\",\"email\":\"$E2E_ADMIN_EMAIL\",\"password\":\"$E2E_ADMIN_PASSWORD\"}" || true
+
+    DATABASE_URL="$DB_URL" E2E_EMAIL="$E2E_EMAIL" E2E_ADMIN_EMAIL="$E2E_ADMIN_EMAIL" bun -e '
+      import { SQL } from "bun";
+      const sql = new SQL(process.env.DATABASE_URL!);
+      const memberEmail = process.env.E2E_EMAIL!;
+      const adminEmail = process.env.E2E_ADMIN_EMAIL!;
+      try {
+        await sql`UPDATE "user" SET role = '\''admin'\'' WHERE email = ${adminEmail}`;
+        const [memberUser] = await sql`SELECT id FROM "user" WHERE email = ${memberEmail}`;
+        const [adminUser] = await sql`SELECT id FROM "user" WHERE email = ${adminEmail}`;
+        if (!memberUser?.id || !adminUser?.id) {
+          throw new Error("Ephemeral preview seed failed to locate seeded users");
+        }
+        await sql`
+          INSERT INTO "organization" (id, name, slug, created_at)
+          VALUES ('\''org-b'\'', '\''Beta Corp'\'', '\''beta-corp'\'', NOW())
+          ON CONFLICT (id) DO NOTHING
+        `;
+        await sql`
+          INSERT INTO "member" (id, organization_id, user_id, role, created_at)
+          VALUES
+            ('\''ephemeral-member-dev-org-b'\'', '\''org-b'\'', ${String(memberUser.id)}, '\''member'\'', NOW()),
+            ('\''ephemeral-member-admin-org-b'\'', '\''org-b'\'', ${String(adminUser.id)}, '\''owner'\'', NOW())
+          ON CONFLICT (id) DO NOTHING
+        `;
+        await sql`
+          INSERT INTO "customer" (id, organization_id, name, email, status, balance_minor, currency, tags)
+          VALUES ('\''beta-cust-1'\'', '\''org-b'\'', '\''Beta Only Customer'\'', '\''beta-only@example.test'\'', '\''active'\'', 4200, '\''USD'\'', ${sql.array(["beta-only"], "text")})
+          ON CONFLICT (id) DO NOTHING
+        `;
+        for (const [id, flagKey, enabled] of [
+          ["ephemeral-flag-orgb-import", "customerBulkImport", false],
+          ["ephemeral-flag-orgb-export", "customerExport", false],
+          ["ephemeral-flag-orgb-assistant", "assistantPanel", false],
+        ] as const) {
+          await sql`
+            INSERT INTO feature_flag_override (id, flag_key, organization_id, enabled, updated_by)
+            VALUES (${id}, ${flagKey}, '\''org-b'\'', ${enabled}, ${String(adminUser.id)})
+            ON CONFLICT (id) DO NOTHING
+          `;
+        }
+      } finally {
+        await sql.close();
+      }
+    '
+
+    printf 'URL=%s\nPID=%s\nWEB_LOG=%s\nAPI_URL=%s\nAPI_PID=%s\nAPI_LOG=%s\nE2E_EMAIL=%s\nE2E_PASSWORD=%s\nE2E_ADMIN_EMAIL=%s\nE2E_ADMIN_PASSWORD=%s\nEPHEMERAL_CONTAINER=%s\n' \
+      "$WEB_URL" "$SUP_PID" "$WEB_LOG" "$API_URL" "$API_PID" "$API_LOG" "$E2E_EMAIL" "$E2E_PASSWORD" "$E2E_ADMIN_EMAIL" "$E2E_ADMIN_PASSWORD" "$EPHEMERAL_CONTAINER"
+    exit 0
+  fi
+
   printf 'URL=%s\nPID=%s\nWEB_LOG=%s\nAPI_URL=%s\nAPI_PID=%s\nAPI_LOG=%s\nE2E_EMAIL=%s\nE2E_PASSWORD=%s\nEPHEMERAL_CONTAINER=%s\n' \
     "$WEB_URL" "$SUP_PID" "$WEB_LOG" "$API_URL" "$API_PID" "$API_LOG" "$E2E_EMAIL" "$E2E_PASSWORD" "$EPHEMERAL_CONTAINER"
   exit 0

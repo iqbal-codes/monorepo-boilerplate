@@ -23,7 +23,7 @@ Use `--case focus`, `--case export-cancel`, `--case import-response-loss`, or `-
    ./.archon/ui-preview.sh --with-api --ephemeral-db
    ```
 
-   This starts an ephemeral `postgres:18` container, runs `db:push` + `db:seed` (writing **41** active/inactive and **12** archived customers with valid E.164 phone numbers), boots `apps/server` and `apps/web` on free ports, seeds the `E2E_EMAIL`/`E2E_PASSWORD` test account, and prints `URL=`, `PID=`, `API_URL=`, `E2E_EMAIL=`, `E2E_PASSWORD=`, and `EPHEMERAL_CONTAINER=`. Stopping the supervisor with `kill "$PID"` tears down both servers and stops the disposable Postgres container.
+   This starts an ephemeral `postgres:18` container, runs `db:push` + `db:seed` (writing **41** active/inactive and **12** archived customers with valid E.164 phone numbers), boots `apps/server` and `apps/web` on free ports, seeds both the non-admin `E2E_EMAIL`/`E2E_PASSWORD` account and the admin `E2E_ADMIN_EMAIL`/`E2E_ADMIN_PASSWORD` account across two organizations (`default-org` with default flags and `org-b` `Beta Corp` with `Beta Only Customer` and `customerBulkImport`/`customerExport`/`assistantPanel` disabled), and prints `URL=`, `PID=`, `API_URL=`, `E2E_EMAIL=`, `E2E_PASSWORD=`, `E2E_ADMIN_EMAIL=`, `E2E_ADMIN_PASSWORD=`, and `EPHEMERAL_CONTAINER=`. Stopping the supervisor with `kill "$PID"` tears down both servers and stops the disposable Postgres container.
 
 2. **Caller-managed database override:** create/push/seed your own database, then pass `PREVIEW_DATABASE_URL`:
 

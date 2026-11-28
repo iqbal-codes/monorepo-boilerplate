@@ -29,7 +29,7 @@ The template is aimed at internal tools, so it ships a shell, reusable blocks, a
 
 The App Shell follows shadcn's official `sidebar-07` block (`OrganizationSwitcher` header that collapses cleanly in single-org mode, collapsible sidebar with sub-items and 6 deletable Reference shortcuts, header breadcrumbs, `NotificationCenter`, `ShortcutsDialog` via `?`, `SystemBanner` for impersonation/offline/session errors, and real-session `NavUser`).
 
-Heavy UI dependencies are isolated behind explicit subpath exports in `packages/ui/package.json` (`./components/rich-text` for Tiptap/ProseMirror, `./components/calendar-view`, `./components/tree-view`, and `./components/virtual-list`) so non-consumer routes never pull them into their bundles. Remove `apps/web/src/routes/_auth/demo` and the `navShortcuts` entries in `apps/web/src/lib/nav.ts` to drop the Demo Routes cleanly without breaking the core app.
+Heavy UI dependencies are isolated behind explicit subpath exports in `packages/ui/package.json` (`./components/rich-text` for Tiptap/ProseMirror, `./components/calendar-view`, `./components/tree-view`, and `./components/virtual-list`) so non-consumer routes never pull them into their bundles. Remove `apps/web/src/routes/_auth/demo`, the `navShortcuts` entries in `apps/web/src/lib/nav.ts`, and the `/demo/*` members from `NavRoute` in `apps/web/src/lib/nav.ts` to drop the Demo Routes cleanly without breaking the core app or typecheck.
 
 Blocks are controlled and router-free: `DataTable` takes pagination and sorting props and never reads the URL, so `packages/ui` does not depend on nuqs, TanStack Router, or tRPC.
 
