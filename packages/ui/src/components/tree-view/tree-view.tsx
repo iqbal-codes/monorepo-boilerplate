@@ -25,11 +25,12 @@ import {
 } from "./utils";
 
 function hasSuppliedChildren<TMeta>(nodes: readonly TreeNode<TMeta>[], id: string): boolean {
-  return nodes.some((node) =>
-    node.id === id
-      ? node.children !== undefined
-      : node.children !== undefined && hasSuppliedChildren(node.children, id),
-  );
+  return nodes.some((node) => {
+    const children = getResolvedChildren(node);
+    return node.id === id
+      ? children !== undefined
+      : children !== undefined && hasSuppliedChildren(children, id);
+  });
 }
 
 /**

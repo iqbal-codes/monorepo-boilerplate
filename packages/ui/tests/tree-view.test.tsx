@@ -464,60 +464,72 @@ describe("TreeView WAI-ARIA, keyboard nav, selection, lazy-load & virtualization
     }
   });
 
-  test("a deferred rejection is announced and collapses only the failed branch before retry", async () => {
-    const first = Promise.withResolvers<TreeNode[]>();
-    const second = Promise.withResolvers<TreeNode[]>();
-    const load = mock(() => first.promise);
+  test.each(["omitted", "empty array"] as const)(
+    "a deferred rejection is announced and collapses only the failed branch before retry (children: %s)",
+    async (placeholderKind) => {
+      const first = Promise.withResolvers<TreeNode[]>();
+      const second = Promise.withResolvers<TreeNode[]>();
+      const load = mock(() => first.promise);
+      const nodes =
+        placeholderKind === "omitted"
+          ? SAMPLE_NODES
+          : SAMPLE_NODES.map((node) => ({
+              ...node,
+              children: node.children?.map((child) =>
+                child.id === "packages" ? { ...child, children: [] } : child,
+              ),
+            }));
 
-    function Harness() {
-      const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set(["workspace"]));
-      return (
-        <TreeView
-          nodes={SAMPLE_NODES}
-          expandedIds={expanded}
-          onExpandedIdsChange={setExpanded}
-          onLoadChildren={load}
-        />
-      );
-    }
+      function Harness() {
+        const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set(["workspace"]));
+        return (
+          <TreeView
+            nodes={nodes}
+            expandedIds={expanded}
+            onExpandedIdsChange={setExpanded}
+            onLoadChildren={load}
+          />
+        );
+      }
 
-    const view = await renderInDom(<Harness />);
-    try {
-      const pkg = view.host.querySelector<HTMLElement>('[data-node-id="packages"]')!;
-      const apps = view.host.querySelector<HTMLElement>('[data-node-id="apps"]')!;
-      const toggle = (item: HTMLElement) =>
-        item.querySelector<HTMLElement>('[data-slot="tree-node-toggle"]')!.click();
-      await act(async () => toggle(pkg));
-      expect(pkg.getAttribute("aria-busy")).toBe("true");
-      await act(async () => toggle(apps));
-      expect(apps.getAttribute("aria-expanded")).toBe("true");
+      const view = await renderInDom(<Harness />);
+      try {
+        const pkg = view.host.querySelector<HTMLElement>('[data-node-id="packages"]')!;
+        const apps = view.host.querySelector<HTMLElement>('[data-node-id="apps"]')!;
+        const toggle = (item: HTMLElement) =>
+          item.querySelector<HTMLElement>('[data-slot="tree-node-toggle"]')!.click();
+        await act(async () => toggle(pkg));
+        expect(pkg.getAttribute("aria-busy")).toBe("true");
+        await act(async () => toggle(apps));
+        expect(apps.getAttribute("aria-expanded")).toBe("true");
 
-      await act(async () => first.reject(new Error("Request failed")));
-      expect(pkg.getAttribute("aria-busy")).toBeNull();
-      expect(pkg.getAttribute("aria-expanded")).toBe("false");
-      expect(apps.getAttribute("aria-expanded")).toBe("true");
-      expect(view.host.querySelector('[role="status"]')?.textContent).toContain(
-        "Could not load children for Packages",
-      );
+        await act(async () => first.reject(new Error("Request failed")));
+        expect(pkg.getAttribute("aria-busy")).toBeNull();
+        expect(pkg.getAttribute("aria-expanded")).toBe("false");
+        expect(apps.getAttribute("aria-expanded")).toBe("true");
+        expect(view.host.querySelector('[role="status"]')?.textContent).toContain(
+          "Could not load children for Packages",
+        );
 
-      load.mockImplementation(() => second.promise);
-      await act(async () => {
-        pkg.focus();
-        pkg.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
-      });
-      expect(load).toHaveBeenCalledTimes(2);
-      expect(pkg.getAttribute("aria-busy")).toBe("true");
-      await act(async () => second.resolve([{ id: "retry-child", label: "Loaded on retry" }]));
-      expect(pkg.getAttribute("aria-expanded")).toBe("true");
-      expect(pkg.getAttribute("aria-busy")).toBeNull();
-      expect(pkg.querySelector('[data-node-id="retry-child"]')).not.toBeNull();
-      expect(view.host.querySelector('[role="status"]')?.textContent).not.toContain(
-        "Could not load",
-      );
-    } finally {
-      await view.cleanup();
-    }
-  });
+        load.mockImplementation(() => second.promise);
+        await act(async () => {
+          pkg.focus();
+          pkg.dispatchEvent(new win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+        });
+        expect(load).toHaveBeenCalledTimes(2);
+        expect(pkg.getAttribute("aria-busy")).toBe("true");
+        await act(async () => second.resolve([{ id: "retry-child", label: "Loaded on retry" }]));
+        expect(pkg.getAttribute("aria-expanded")).toBe("true");
+        expect(pkg.getAttribute("aria-busy")).toBeNull();
+        expect(pkg.querySelector('[data-node-id="retry-child"]')).not.toBeNull();
+        expect(view.host.querySelector('[role="status"]')?.textContent).not.toContain(
+          "Could not load",
+        );
+      } finally {
+        await view.cleanup();
+      }
+    },
+  );
 
   test.each(["after", "before"])(
     "children supplied by the parent %s a deferred rejection take precedence over failure",
