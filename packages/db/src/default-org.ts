@@ -1,7 +1,7 @@
-import { count, eq } from "drizzle-orm";
+import { count, eq, sql } from "drizzle-orm";
 
 import type { Database } from "./index";
-import { member, organization, user } from "./schema/auth";
+import { invitation, member, organization, user } from "./schema/auth";
 
 export const DEFAULT_ORGANIZATION = {
   id: "default-org",
@@ -10,8 +10,9 @@ export const DEFAULT_ORGANIZATION = {
 } as const;
 
 /**
- * Idempotently creates the single-tenant default Organization and attaches any
- * users who have no organization memberships yet so internal-tool checkouts
+ * Idempotently creates the single-tenant default Organization and, when it is
+ * the sole Organization in the database, attaches users who have neither an
+ * organization membership nor a pending invitation so internal-tool checkouts
  * work out of the box after `vp run db:seed` or `vp run setup`.
  */
 export async function ensureDefaultOrganization(db: Database) {
@@ -25,9 +26,18 @@ export async function ensureDefaultOrganization(db: Database) {
     })
     .onConflictDoNothing({ target: organization.id });
 
-  const [users, existingMembers, defaultMembersCount] = await Promise.all([
-    db.select({ id: user.id }).from(user),
+  const orgs = await db.select({ id: organization.id }).from(organization).limit(2);
+  if (orgs.length !== 1 || orgs[0]?.id !== DEFAULT_ORGANIZATION.id) {
+    return DEFAULT_ORGANIZATION;
+  }
+
+  const [users, existingMembers, pendingInvitations, defaultMembersCount] = await Promise.all([
+    db.select({ id: user.id, email: user.email }).from(user),
     db.select({ userId: member.userId }).from(member),
+    db
+      .select({ email: sql<string>`lower(${invitation.email})` })
+      .from(invitation)
+      .where(eq(invitation.status, "pending")),
     db
       .select({ value: count() })
       .from(member)
@@ -35,10 +45,13 @@ export async function ensureDefaultOrganization(db: Database) {
   ]);
 
   const usersWithMembership = new Set(existingMembers.map((row) => row.userId));
+  const invitedEmails = new Set(pendingInvitations.map((row) => row.email));
   let hasOwnerOrMember = (defaultMembersCount[0]?.value ?? 0) > 0;
 
   const missingMembers = users
-    .filter((row) => !usersWithMembership.has(row.id))
+    .filter(
+      (row) => !usersWithMembership.has(row.id) && !invitedEmails.has(row.email.toLowerCase()),
+    )
     .map((row) => {
       const role = hasOwnerOrMember ? "member" : "owner";
       hasOwnerOrMember = true;

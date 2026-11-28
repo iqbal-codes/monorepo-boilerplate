@@ -66,6 +66,18 @@ describe("AppSidebar OrganizationSwitcher & useFlag integration (TC-05)", () => 
       rowCount: 1,
     });
 
+    let refetchSessionCalls = 0;
+    let refetchOrgsCalls = 0;
+    chromeMocks.sessionHookState = {
+      ...chromeMocks.sessionHookState,
+      data: {
+        user: { id: "u-1", name: "Ada", email: "ada@example.com", role: "user" },
+        session: { id: "s-1", impersonatedBy: null, activeOrganizationId: "org-1" },
+      },
+      refetch: async () => {
+        refetchSessionCalls += 1;
+      },
+    };
     chromeMocks.organizationsState = {
       data: [
         {
@@ -84,7 +96,9 @@ describe("AppSidebar OrganizationSwitcher & useFlag integration (TC-05)", () => 
         },
       ],
       isPending: false,
-      refetch: async () => {},
+      refetch: async () => {
+        refetchOrgsCalls += 1;
+      },
     };
     chromeMocks.activeOrganizationState = {
       data: {
@@ -105,10 +119,12 @@ describe("AppSidebar OrganizationSwitcher & useFlag integration (TC-05)", () => 
       return originalReset(...args);
     }) as typeof queryClient.resetQueries;
 
+    const setActiveCalls: string[] = [];
     const activatedIds: string[] = [];
     let shouldFail = true;
     chromeMocks.setActiveOrganizationImpl = async ({ organizationId }) => {
-      if (shouldFail) {
+      setActiveCalls.push(organizationId);
+      if (shouldFail && organizationId === "org-2") {
         return { error: { message: "Switch rejected by server" } };
       }
       activatedIds.push(organizationId);
@@ -137,7 +153,8 @@ describe("AppSidebar OrganizationSwitcher & useFlag integration (TC-05)", () => 
       ) as HTMLButtonElement | null;
       expect(trigger).not.toBeNull();
 
-      // Failing switch rolls back and keeps query cache intact.
+      // Failing switch restores previousOrganizationId on server, refetches session/orgs,
+      // and keeps query cache intact.
       await act(async () => {
         trigger?.click();
       });
@@ -151,6 +168,10 @@ describe("AppSidebar OrganizationSwitcher & useFlag integration (TC-05)", () => 
         await Promise.resolve();
       });
 
+      expect(setActiveCalls).toEqual(["org-2", "org-1"]);
+      expect(activatedIds).toEqual(["org-1"]);
+      expect(refetchSessionCalls).toBe(1);
+      expect(refetchOrgsCalls).toBe(1);
       expect(resetSpyCalls).toHaveLength(0);
       expect(queryClient.getQueryData(["customers", "list", { search: "" }])).toBeDefined();
       expect(document.body.textContent).toContain("Switch rejected by server");
@@ -167,12 +188,65 @@ describe("AppSidebar OrganizationSwitcher & useFlag integration (TC-05)", () => 
         await Promise.resolve();
       });
 
-      expect(activatedIds).toEqual(["org-2"]);
+      expect(activatedIds).toEqual(["org-1", "org-2"]);
       expect(resetSpyCalls).toHaveLength(1);
       expect(chromeMocks.routerInvalidateCalls).toBe(1);
       expect(queryClient.getQueryData(["customers", "list", { search: "" }])).toBeUndefined();
     } finally {
       queryClient.clear();
+      await view.cleanup();
+    }
+  });
+
+  test("does not falsely mark organizations[0] active when session activeOrganizationId is null", async () => {
+    chromeMocks.sessionHookState = {
+      ...chromeMocks.sessionHookState,
+      data: {
+        user: { id: "u-1", name: "Ada", email: "ada@example.com", role: "user" },
+        session: { id: "s-1", impersonatedBy: null, activeOrganizationId: null },
+      },
+    };
+    chromeMocks.organizationsState = {
+      data: [
+        { id: "org-1", name: "Alpha Corp", slug: "alpha", logo: null, createdAt: new Date() },
+        { id: "org-2", name: "Beta Labs", slug: "beta", logo: null, createdAt: new Date() },
+      ],
+      isPending: false,
+      refetch: async () => {},
+    };
+    chromeMocks.activeOrganizationState = {
+      data: null,
+      isPending: false,
+    };
+
+    const view = await renderWithQuery(
+      <SidebarProvider defaultOpen>
+        <AppSidebar
+          currentPath="/dashboard"
+          onOpenCommandCenter={() => {}}
+          onOpenSettings={() => {}}
+        />
+      </SidebarProvider>,
+    );
+
+    try {
+      await act(async () => {
+        await view.client.refetchQueries({ queryKey: ["flags", "evaluate", "orgCreation"] });
+      });
+
+      const trigger = view.host.querySelector(
+        '[data-slot="organization-switcher-trigger"]',
+      ) as HTMLButtonElement | null;
+      expect(trigger?.textContent).toContain("Select organization");
+      expect(trigger?.textContent).not.toContain("Alpha Corp");
+
+      await act(async () => {
+        trigger?.click();
+      });
+      const content = document.body.querySelector('[data-slot="organization-switcher-content"]');
+      expect(content?.querySelector('[data-active-org="true"]')).toBeNull();
+    } finally {
+      view.client.clear();
       await view.cleanup();
     }
   });

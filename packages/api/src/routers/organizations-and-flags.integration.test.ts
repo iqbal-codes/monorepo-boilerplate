@@ -9,7 +9,7 @@ import {
   cleanupOrganizationFixtures,
   findUserOrganizationMembership,
 } from "@monorepo-boilerplate/db/queries/organization";
-import { member, organization, user } from "@monorepo-boilerplate/db/schema/auth";
+import { invitation, member, organization, user } from "@monorepo-boilerplate/db/schema/auth";
 
 import { createPostgresFlagEvaluator, type FlagEvaluator, type FlagKey } from "../feature-flags";
 import { router } from "../index";
@@ -17,6 +17,104 @@ import { orgProcedure, requireFlag } from "../procedures";
 import { customersRouter } from "./customers";
 import { customersTestDatabaseUrl, uniqueTestEmail } from "./customers-test-context";
 import { flagsRouter } from "./flags";
+
+describe.skipIf(!customersTestDatabaseUrl)(
+  "Single-org default Organization bootstrap (TC-03/TC-04)",
+  () => {
+    if (!customersTestDatabaseUrl) return;
+
+    const db = createDb({ DATABASE_URL: customersTestDatabaseUrl });
+    const scope = crypto.randomUUID();
+    const inviterId = `inviter-${scope}`;
+    const createdUserIds: string[] = [inviterId];
+
+    afterAll(async () => {
+      try {
+        await cleanupOrganizationFixtures(db, {
+          organizationIds: [DEFAULT_ORGANIZATION.id],
+          userIds: createdUserIds,
+        });
+      } finally {
+        await db.$client.end();
+      }
+    });
+
+    test("TC-03/TC-04: attaches non-invited sign-ups when default-org is the sole org, but skips invited sign-ups", async () => {
+      const defaultOrg = await ensureDefaultOrganization(db);
+      expect(defaultOrg.id).toBe(DEFAULT_ORGANIZATION.id);
+
+      const now = new Date();
+      const invitedEmail = `invited-${scope}@example.test`;
+      await db.insert(user).values({
+        id: inviterId,
+        name: "Bootstrap Inviter",
+        email: `inviter-${scope}@example.test`,
+        emailVerified: true,
+        role: "user",
+        createdAt: now,
+        updatedAt: now,
+      });
+      await db.insert(invitation).values({
+        id: `inv-${scope}`,
+        organizationId: DEFAULT_ORGANIZATION.id,
+        email: invitedEmail,
+        role: "member",
+        status: "pending",
+        expiresAt: new Date(now.getTime() + 3600_000),
+        createdAt: now,
+        inviterId,
+      });
+
+      const auth = createAuth(
+        {
+          BETTER_AUTH_URL: "http://localhost:3000",
+          BETTER_AUTH_SECRET: "test-secret-with-at-least-32-characters-1234",
+          CORS_ORIGIN: "http://localhost:3001",
+        },
+        db,
+      );
+
+      const signupEmail = `default-org-${scope}@example.test`;
+      const signUpRes = await auth.api.signUpEmail({
+        body: {
+          name: "Single Org User",
+          email: signupEmail,
+          password: "Password123!",
+        },
+      });
+      createdUserIds.push(signUpRes.user.id);
+
+      const membership = await findUserOrganizationMembership(db, signUpRes.user.id);
+      expect(membership).not.toBeNull();
+      expect(membership?.organizationId).toBe(DEFAULT_ORGANIZATION.id);
+
+      const signInRes = await auth.api.signInEmail({
+        body: {
+          email: signupEmail,
+          password: "Password123!",
+        },
+        returnHeaders: true,
+      });
+      const cookie = signInRes.headers.get("set-cookie") ?? "";
+      const session = await auth.api.getSession({
+        headers: new Headers({ cookie }),
+      });
+      expect(session?.session.activeOrganizationId).toBe(DEFAULT_ORGANIZATION.id);
+
+      // Users with a pending invitation must not be auto-attached to default-org.
+      const invitedSignUp = await auth.api.signUpEmail({
+        body: {
+          name: "Invited User",
+          email: invitedEmail,
+          password: "Password123!",
+        },
+      });
+      createdUserIds.push(invitedSignUp.user.id);
+
+      expect(await findUserOrganizationMembership(db, invitedSignUp.user.id)).toBeNull();
+    });
+  },
+);
 
 describe.skipIf(!customersTestDatabaseUrl)(
   "Multi-tenant Organizations & Feature Flags integration (TC-03, TC-04, TC-06)",
@@ -31,6 +129,7 @@ describe.skipIf(!customersTestDatabaseUrl)(
     const orgBId = `org-b-${scope}`;
     const userAId = `user-a-${scope}`;
     const userBId = `user-b-${scope}`;
+    const unmemberedUserId = `unmembered-${scope}`;
     const adminId = `admin-${scope}`;
     const createdAuthUserIds: string[] = [];
 
@@ -60,80 +159,95 @@ describe.skipIf(!customersTestDatabaseUrl)(
       },
     });
 
-    const bootstrapPromise = (async () => {
-      await db.insert(organization).values([
-        { id: orgAId, name: "Org Alpha", slug: `org-a-${scope}`, createdAt: now },
-        { id: orgBId, name: "Org Beta", slug: `org-b-${scope}`, createdAt: now },
-      ]);
-      await db.insert(user).values([
-        {
-          id: userAId,
-          name: "User A",
-          email: `user-a-${scope}@example.test`,
-          emailVerified: true,
-          role: "user",
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: userBId,
-          name: "User B",
-          email: `user-b-${scope}@example.test`,
-          emailVerified: true,
-          role: "user",
-          createdAt: now,
-          updatedAt: now,
-        },
-        {
-          id: adminId,
-          name: "Platform Admin",
-          email: `admin-${scope}@example.test`,
-          emailVerified: true,
-          role: "admin",
-          createdAt: now,
-          updatedAt: now,
-        },
-      ]);
-      await db.insert(member).values([
-        {
-          id: `mem-a-${scope}`,
-          organizationId: orgAId,
-          userId: userAId,
-          role: "owner",
-          createdAt: now,
-        },
-        {
-          id: `mem-b-${scope}`,
-          organizationId: orgBId,
-          userId: userBId,
-          role: "owner",
-          createdAt: now,
-        },
-        {
-          id: `mem-admin-a-${scope}`,
-          organizationId: orgAId,
-          userId: adminId,
-          role: "admin",
-          createdAt: now,
-        },
-      ]);
-    })();
+    let bootstrapPromise: Promise<void> | null = null;
+    function ensureBootstrapped() {
+      bootstrapPromise ??= (async () => {
+        await db.insert(organization).values([
+          { id: orgAId, name: "Org Alpha", slug: `org-a-${scope}`, createdAt: now },
+          { id: orgBId, name: "Org Beta", slug: `org-b-${scope}`, createdAt: now },
+        ]);
+        await db.insert(user).values([
+          {
+            id: userAId,
+            name: "User A",
+            email: `user-a-${scope}@example.test`,
+            emailVerified: true,
+            role: "user",
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: userBId,
+            name: "User B",
+            email: `user-b-${scope}@example.test`,
+            emailVerified: true,
+            role: "user",
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: unmemberedUserId,
+            name: "Unmembered User",
+            email: `unmembered-${scope}@example.test`,
+            emailVerified: true,
+            role: "user",
+            createdAt: now,
+            updatedAt: now,
+          },
+          {
+            id: adminId,
+            name: "Platform Admin",
+            email: `admin-${scope}@example.test`,
+            emailVerified: true,
+            role: "admin",
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]);
+        await db.insert(member).values([
+          {
+            id: `mem-a-${scope}`,
+            organizationId: orgAId,
+            userId: userAId,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: `mem-b-${scope}`,
+            organizationId: orgBId,
+            userId: userBId,
+            role: "owner",
+            createdAt: now,
+          },
+          {
+            id: `mem-admin-a-${scope}`,
+            organizationId: orgAId,
+            userId: adminId,
+            role: "admin",
+            createdAt: now,
+          },
+        ]);
+      })();
+      return bootstrapPromise;
+    }
 
     afterAll(async () => {
       try {
         await cleanupOrganizationFixtures(db, {
-          organizationIds: [orgAId, orgBId],
-          userIds: [userAId, userBId, adminId, ...createdAuthUserIds],
+          organizationIds: [orgAId, orgBId, DEFAULT_ORGANIZATION.id],
+          userIds: [userAId, userBId, unmemberedUserId, adminId, ...createdAuthUserIds],
         });
       } finally {
         await db.$client.end();
       }
     });
 
-    test("TC-03/TC-04: default Organization bootstrap attaches new Better Auth users and sets activeOrganizationId on sign-in", async () => {
-      await bootstrapPromise;
-      const defaultOrg = await ensureDefaultOrganization(db);
-      expect(defaultOrg.id).toBe(DEFAULT_ORGANIZATION.id);
+    test("TC-R1-UX-01: multi-org sign-up and ensureDefaultOrganization do not leak default-org membership or customers", async () => {
+      await ensureBootstrapped();
+      await ensureDefaultOrganization(db);
+
+      // Existing un-membered users must not be auto-attached when multiple orgs exist.
+      expect(await findUserOrganizationMembership(db, unmemberedUserId)).toBeNull();
 
       const auth = createAuth(
         {
@@ -144,19 +258,17 @@ describe.skipIf(!customersTestDatabaseUrl)(
         db,
       );
 
-      const signupEmail = `default-org-${scope}@example.test`;
+      const signupEmail = `noorg-${scope}@example.test`;
       const signUpRes = await auth.api.signUpEmail({
         body: {
-          name: "Single Org User",
+          name: "Isolated Self Signup",
           email: signupEmail,
           password: "Password123!",
         },
       });
       createdAuthUserIds.push(signUpRes.user.id);
 
-      const membership = await findUserOrganizationMembership(db, signUpRes.user.id);
-      expect(membership).not.toBeNull();
-      expect(membership?.organizationId).toBe(DEFAULT_ORGANIZATION.id);
+      expect(await findUserOrganizationMembership(db, signUpRes.user.id)).toBeNull();
 
       const signInRes = await auth.api.signInEmail({
         body: {
@@ -169,11 +281,23 @@ describe.skipIf(!customersTestDatabaseUrl)(
       const session = await auth.api.getSession({
         headers: new Headers({ cookie }),
       });
-      expect(session?.session.activeOrganizationId).toBe(DEFAULT_ORGANIZATION.id);
+      expect(session?.session.activeOrganizationId ?? null).toBeNull();
+
+      const noOrgCaller = customersRouter.createCaller({
+        db,
+        session: makeSession({
+          userId: signUpRes.user.id,
+          activeOrganizationId: session?.session.activeOrganizationId ?? null,
+        }),
+      });
+      await expect(noOrgCaller.list({})).rejects.toMatchObject({
+        code: "FORBIDDEN",
+        message: "Active organization required",
+      });
     });
 
     test("TC-04: orgProcedure rejects missing activeOrganizationId and non-member activeOrganizationId", async () => {
-      await bootstrapPromise;
+      await ensureBootstrapped();
 
       const noActiveOrgCaller = customersRouter.createCaller({
         db,
@@ -195,7 +319,7 @@ describe.skipIf(!customersTestDatabaseUrl)(
     });
 
     test("TC-04: Customers queries, mutations, and customer_event records are strictly isolated across organizations", async () => {
-      await bootstrapPromise;
+      await ensureBootstrapped();
 
       const callerA = customersRouter.createCaller({
         db,
@@ -278,7 +402,7 @@ describe.skipIf(!customersTestDatabaseUrl)(
     });
 
     test("TC-06: FlagEvaluator resolves env/code default -> global override -> per-org override and enforces requireFlag()", async () => {
-      await bootstrapPromise;
+      await ensureBootstrapped();
 
       const gatedRouter = router({
         gatedAction: orgProcedure
@@ -371,7 +495,7 @@ describe.skipIf(!customersTestDatabaseUrl)(
     });
 
     test("TC-06: FlagEvaluator is swappable via Context.flagEvaluator", async () => {
-      await bootstrapPromise;
+      await ensureBootstrapped();
 
       const calls: Array<{ key: FlagKey; organizationId?: string | null }> = [];
       const customEvaluator: FlagEvaluator = {

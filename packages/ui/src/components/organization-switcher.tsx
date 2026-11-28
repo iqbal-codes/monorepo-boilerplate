@@ -11,6 +11,7 @@ import {
   getInitials,
 } from "@monorepo-boilerplate/ui/components/avatar";
 import { Badge } from "@monorepo-boilerplate/ui/components/badge";
+import { Button } from "@monorepo-boilerplate/ui/components/button";
 import {
   Command,
   CommandEmpty,
@@ -153,15 +154,22 @@ export function OrganizationSwitcher({
     );
   }
 
-  const activeOrg =
-    organizations.find((org) => org.id === activeOrganizationId) ?? organizations[0] ?? null;
+  const isSingleOrgStatic = organizations.length <= 1 && !onCreate;
+  const matchedActiveOrg = activeOrganizationId
+    ? (organizations.find((org) => org.id === activeOrganizationId) ?? null)
+    : null;
+  const activeOrg = isSingleOrgStatic
+    ? (matchedActiveOrg ?? organizations[0] ?? null)
+    : matchedActiveOrg;
   const pendingOrg = pendingOrgId
     ? (organizations.find((org) => org.id === pendingOrgId) ?? null)
     : null;
   const displayOrg = pendingOrg ?? activeOrg;
-  const displayName = displayOrg?.name ?? fallbackName;
+  const hasUnselectedMultiOrg = !isSingleOrgStatic && organizations.length > 0 && !displayOrg;
+  const displayName =
+    displayOrg?.name ?? (hasUnselectedMultiOrg ? "Select organization" : fallbackName);
+  const displaySubtitle = hasUnselectedMultiOrg ? "Choose a workspace" : fallbackSubtitle;
   const isBusy = Boolean(isSwitching || pendingOrgId !== null);
-  const isSingleOrgStatic = organizations.length <= 1 && !onCreate;
 
   if (isSingleOrgStatic) {
     return (
@@ -191,7 +199,7 @@ export function OrganizationSwitcher({
                   </Badge>
                 </span>
               ) : (
-                <span className="truncate text-xs text-muted-foreground">{fallbackSubtitle}</span>
+                <span className="truncate text-xs text-muted-foreground">{displaySubtitle}</span>
               )}
             </div>
           </SidebarMenuButton>
@@ -267,7 +275,7 @@ export function OrganizationSwitcher({
                   </Badge>
                 </span>
               ) : (
-                <span className="truncate text-xs text-muted-foreground">{fallbackSubtitle}</span>
+                <span className="truncate text-xs text-muted-foreground">{displaySubtitle}</span>
               )}
             </div>
             {isBusy ? (
@@ -342,19 +350,21 @@ export function OrganizationSwitcher({
                 <>
                   <Separator />
                   <div className="p-1.5">
-                    <button
+                    <Button
                       type="button"
+                      variant="ghost"
+                      size="sm"
                       disabled={isBusy}
                       data-slot="organization-switcher-create"
                       onClick={() => {
                         setOpen(false);
                         onCreate();
                       }}
-                      className="flex w-full items-center gap-2 rounded-none px-3 py-2 text-left text-xs font-medium tracking-wider text-foreground uppercase outline-hidden select-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground disabled:pointer-events-none disabled:opacity-50"
+                      className="w-full justify-start gap-2 px-3 py-2 text-xs font-medium tracking-wider"
                     >
                       <PlusIcon aria-hidden="true" className="size-3.5 shrink-0" />
                       <span>{createLabel}</span>
-                    </button>
+                    </Button>
                   </div>
                 </>
               ) : null}

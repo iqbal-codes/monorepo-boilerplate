@@ -339,4 +339,52 @@ describe("OrganizationSwitcher", () => {
       await view.cleanup();
     }
   });
+
+  test("TC-02: does not highlight organizations[0] as active when activeOrganizationId is null in multi-org mode", async () => {
+    let selectedId: string | null = null;
+    const view = await renderSwitcher(
+      <OrganizationSwitcher
+        organizations={[
+          { id: "org-1", name: "Northwind Corp", role: null },
+          { id: "org-2", name: "Contoso Labs", role: null },
+        ]}
+        activeOrganizationId={null}
+        onSelect={(id) => {
+          selectedId = id;
+        }}
+      />,
+    );
+
+    try {
+      const trigger = view.host.querySelector(
+        '[data-slot="organization-switcher-trigger"]',
+      ) as HTMLButtonElement | null;
+      expect(trigger).not.toBeNull();
+      expect(trigger?.textContent).toContain("Select organization");
+      expect(trigger?.textContent).not.toContain("Northwind Corp");
+
+      await act(async () => {
+        trigger?.click();
+      });
+
+      const content = document.body.querySelector('[data-slot="organization-switcher-content"]');
+      expect(content).not.toBeNull();
+      expect(content?.querySelector('[data-active-org="true"]')).toBeNull();
+      expect(content?.querySelector('[data-checked="true"]')).toBeNull();
+      expect(content?.textContent).not.toContain("(active)");
+
+      const items = Array.from(content?.querySelectorAll('[data-slot="command-item"]') ?? []);
+      const firstItem = items.find((el) => el.textContent?.includes("Northwind Corp")) as
+        | HTMLElement
+        | undefined;
+      expect(firstItem).toBeDefined();
+
+      await act(async () => {
+        firstItem?.click();
+      });
+      expect(selectedId).toBe("org-1");
+    } finally {
+      await view.cleanup();
+    }
+  });
 });

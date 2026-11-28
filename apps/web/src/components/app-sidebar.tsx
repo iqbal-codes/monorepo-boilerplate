@@ -59,11 +59,15 @@ export function AppSidebar({
   const { enabled: canCreateOrganization } = useFlag("orgCreation");
 
   const activeOrganizationId =
-    activeOrganization?.id ?? session?.session?.activeOrganizationId ?? null;
+    session?.session?.activeOrganizationId === null
+      ? null
+      : (activeOrganization?.id ?? session?.session?.activeOrganizationId ?? null);
   const activeRole =
-    activeMemberRole?.role ??
-    activeOrganization?.members?.find((member) => member.userId === session?.user?.id)?.role ??
-    null;
+    activeOrganizationId !== null
+      ? (activeMemberRole?.role ??
+        activeOrganization?.members?.find((member) => member.userId === session?.user?.id)?.role ??
+        null)
+      : null;
 
   const organizations: OrganizationSwitcherItem[] = (organizationsData ?? []).map((org) => ({
     id: org.id,
@@ -74,10 +78,20 @@ export function AppSidebar({
   }));
 
   async function handleSelectOrganization(nextOrganizationId: string) {
+    const previousOrganizationId = activeOrganizationId;
     const result = await authClient.organization.setActive({
       organizationId: nextOrganizationId,
     });
     if (result?.error) {
+      // Better Auth's `/organization/set-active` clears `session.activeOrganizationId`
+      // to `null` before throwing 403 on non-member/deleted targets; restore the
+      // prior active organization on the server and refresh session/org lists.
+      if (previousOrganizationId && previousOrganizationId !== nextOrganizationId) {
+        await authClient.organization
+          .setActive({ organizationId: previousOrganizationId })
+          .catch(() => null);
+      }
+      await Promise.all([refetchSession(), refetchOrganizations()]);
       throw new Error(result.error.message || "Could not switch organization");
     }
 

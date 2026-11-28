@@ -5,7 +5,7 @@ import * as schema from "@monorepo-boilerplate/db/schema/auth";
 import { betterAuth } from "better-auth";
 import { admin } from "better-auth/plugins/admin";
 import { organization } from "better-auth/plugins/organization";
-import { asc, count, eq } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 
 export type AuthConfig = {
   BETTER_AUTH_URL: string;
@@ -39,33 +39,44 @@ export function createAuth(env: AuthConfig, database: Database) {
       user: {
         create: {
           after: async (createdUser) => {
-            // When the single-tenant default Organization has been bootstrapped
-            // (via `db:seed` / setup), attach new sign-ups with no memberships
-            // so internal tools work out of the box without manual org setup.
-            const [defaultOrg] = await database
+            // Only auto-attach new sign-ups to DEFAULT_ORGANIZATION when
+            // `default-org` is the sole organization (single-tenant internal-tool
+            // mode) and the user has no existing membership or pending invitation.
+            const orgs = await database
               .select({ id: schema.organization.id })
               .from(schema.organization)
-              .where(eq(schema.organization.id, DEFAULT_ORGANIZATION.id))
-              .limit(1);
-            if (!defaultOrg) return;
+              .limit(2);
+            if (orgs.length !== 1 || orgs[0]?.id !== DEFAULT_ORGANIZATION.id) return;
 
-            const [existingMembership] = await database
-              .select({ id: schema.member.id })
-              .from(schema.member)
-              .where(eq(schema.member.userId, createdUser.id))
-              .limit(1);
-            if (existingMembership) return;
+            const [existingMemberships, pendingInvitations] = await Promise.all([
+              database
+                .select({ id: schema.member.id })
+                .from(schema.member)
+                .where(eq(schema.member.userId, createdUser.id))
+                .limit(1),
+              database
+                .select({ id: schema.invitation.id })
+                .from(schema.invitation)
+                .where(
+                  and(
+                    eq(sql`lower(${schema.invitation.email})`, createdUser.email.toLowerCase()),
+                    eq(schema.invitation.status, "pending"),
+                  ),
+                )
+                .limit(1),
+            ]);
+            if (existingMemberships.length > 0 || pendingInvitations.length > 0) return;
 
             const [memberCountRow] = await database
               .select({ value: count() })
               .from(schema.member)
-              .where(eq(schema.member.organizationId, defaultOrg.id));
+              .where(eq(schema.member.organizationId, DEFAULT_ORGANIZATION.id));
 
             await database
               .insert(schema.member)
               .values({
                 id: crypto.randomUUID(),
-                organizationId: defaultOrg.id,
+                organizationId: DEFAULT_ORGANIZATION.id,
                 userId: createdUser.id,
                 role: (memberCountRow?.value ?? 0) === 0 ? "owner" : "member",
                 createdAt: new Date(),
