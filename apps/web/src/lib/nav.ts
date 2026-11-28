@@ -2,6 +2,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   CalendarIcon,
   FolderTreeIcon,
+  LayersIcon,
   LayoutDashboardIcon,
   SettingsIcon,
   UsersIcon,
@@ -28,7 +29,8 @@ export type NavRoute =
   | "/demo/blocks"
   | "/demo/kanban"
   | "/demo/calendar"
-  | "/demo/tree";
+  | "/demo/tree"
+  | "/demo/saas";
 
 export type NavSubItem = {
   title: string;
@@ -73,6 +75,7 @@ export const navShortcuts: NavShortcut[] = [
   { name: "Kanban", to: "/demo/kanban", icon: KanbanIcon },
   { name: "Calendar", to: "/demo/calendar", icon: CalendarIcon },
   { name: "Tree", to: "/demo/tree", icon: FolderTreeIcon },
+  { name: "SaaS", to: "/demo/saas", icon: LayersIcon },
 ];
 
 export const REFERENCE_SECTION = { title: "Reference", to: "/demo/blocks" as NavRoute };
