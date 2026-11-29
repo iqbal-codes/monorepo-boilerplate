@@ -310,14 +310,15 @@ function usePerThreadChatRuntime() {
 export function AssistantProvider({ children }: { children: ReactNode }) {
   const { enabled: assistantEnabled } = useFlag("assistantPanel");
 
-  if (!assistantEnabled) {
-    return <>{children}</>;
-  }
-
-  return <EnabledAssistantProvider>{children}</EnabledAssistantProvider>;
+  return (
+    <>
+      {children}
+      {assistantEnabled ? <EnabledAssistant /> : null}
+    </>
+  );
 }
 
-function EnabledAssistantProvider({ children }: { children: ReactNode }) {
+function EnabledAssistant() {
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -345,7 +346,6 @@ function EnabledAssistantProvider({ children }: { children: ReactNode }) {
 
   return (
     <AssistantRuntimeProvider runtime={runtime} config={assistantConfig}>
-      {children}
       <AssistantModal
         models={modelConfig?.models ?? []}
         defaultModelId={modelConfig?.defaultModelId}

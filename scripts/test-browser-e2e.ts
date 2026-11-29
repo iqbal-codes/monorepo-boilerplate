@@ -547,12 +547,13 @@ try {
       assert.equal(await addNoteBtn.isDisabled(), true);
 
       // TC-10: Valid note persists across reload
+      const timelineList = page.locator('[data-slot="activity-timeline-list"]');
       const uniqueNote = `E2E timeline note ${crypto.randomUUID().slice(0, 8)}`;
       await noteInput.fill(uniqueNote);
       await addNoteBtn.click();
-      await page.getByText(uniqueNote).waitFor();
+      await timelineList.getByText(uniqueNote).waitFor();
       await page.reload();
-      await page.getByText(uniqueNote).waitFor();
+      await timelineList.getByText(uniqueNote).waitFor();
 
       // TC-12: Rapid double click creates only 1 note
       const doubleNote = `Double-click note ${crypto.randomUUID().slice(0, 8)}`;
@@ -569,7 +570,6 @@ try {
       await addNoteRes;
       page.off("request", onRequest);
       assert.equal(addNoteRequests, 1, "Rapid double click must send only 1 addNote request");
-      const timelineList = page.locator('[data-slot="activity-timeline-list"]');
       await timelineList.getByText(doubleNote).waitFor();
       await page.reload();
       await timelineList.getByText(doubleNote).first().waitFor();

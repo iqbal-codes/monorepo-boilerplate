@@ -10,6 +10,7 @@ import {
   navShortcuts,
   resolveActiveRoute,
   type NavMainItem,
+  type NavShortcut,
 } from "../src/lib/nav";
 
 describe("isRouteActive", () => {
@@ -58,16 +59,17 @@ describe("navMain & navShortcuts active resolution", () => {
     expect(activeMainItem("/customers")?.title).toBe("Customers");
     expect(activeMainItem("/settings")?.title).toBe("Customers");
 
-    if (navShortcuts.length > 0) {
+    const shortcuts: readonly NavShortcut[] = navShortcuts;
+    if (shortcuts.length > 0) {
       expect(activeMainItem("/demo/fields")?.title).toBe("Reference");
       expect(activeMainItem("/demo/saas")?.title).toBe("Reference");
 
-      expect(resolveActiveRoute("/demo/fields", navShortcuts)?.name).toBe("Fields");
-      expect(resolveActiveRoute("/demo/blocks", navShortcuts)?.name).toBe("Blocks");
-      expect(resolveActiveRoute("/demo/kanban", navShortcuts)?.name).toBe("Kanban");
-      expect(resolveActiveRoute("/demo/calendar", navShortcuts)?.name).toBe("Calendar");
-      expect(resolveActiveRoute("/demo/tree", navShortcuts)?.name).toBe("Tree");
-      expect(resolveActiveRoute("/demo/saas", navShortcuts)?.name).toBe("SaaS");
+      expect(resolveActiveRoute("/demo/fields", shortcuts)?.name).toBe("Fields");
+      expect(resolveActiveRoute("/demo/blocks", shortcuts)?.name).toBe("Blocks");
+      expect(resolveActiveRoute("/demo/kanban", shortcuts)?.name).toBe("Kanban");
+      expect(resolveActiveRoute("/demo/calendar", shortcuts)?.name).toBe("Calendar");
+      expect(resolveActiveRoute("/demo/tree", shortcuts)?.name).toBe("Tree");
+      expect(resolveActiveRoute("/demo/saas", shortcuts)?.name).toBe("SaaS");
     } else {
       expect(activeMainItem("/demo/fields")).toBeUndefined();
     }
