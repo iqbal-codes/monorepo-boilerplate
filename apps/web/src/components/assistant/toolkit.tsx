@@ -6,13 +6,7 @@ import { z } from "zod";
 
 import { navigateFromAssistant } from "@/lib/assistant-navigation";
 
-const NAV_ROUTES = [
-  "/dashboard",
-  "/customers",
-  "/settings",
-  "/demo/fields",
-  "/demo/blocks",
-] as const;
+const NAV_ROUTES = ["/dashboard", "/customers", "/settings"] as const;
 
 export default defineToolkit({
   get_runtime_info: {

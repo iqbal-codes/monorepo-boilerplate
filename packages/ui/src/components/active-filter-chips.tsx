@@ -46,10 +46,10 @@ export function ActiveFilterChips({
           <span
             key={chip.id}
             data-slot="active-filter-chip"
-            className="inline-flex min-h-6 shrink-0 items-center gap-1 border border-border bg-secondary ps-2 pe-0.5 text-xs whitespace-nowrap text-secondary-foreground"
+            className="inline-flex min-h-6 max-w-full min-w-0 shrink-0 items-center gap-1 border border-border bg-secondary ps-2 pe-0.5 text-xs whitespace-nowrap text-secondary-foreground"
           >
-            <span className="text-muted-foreground">{chip.label}:</span>
-            <span className="max-w-44 truncate font-medium sm:max-w-none">{chip.value}</span>
+            <span className="shrink-0 text-muted-foreground">{chip.label}:</span>
+            <span className="min-w-0 max-w-44 truncate font-medium sm:max-w-80">{chip.value}</span>
             <button
               type="button"
               aria-label={`Remove ${chip.label}: ${chip.value}`}

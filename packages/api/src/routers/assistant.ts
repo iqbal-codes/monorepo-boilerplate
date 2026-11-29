@@ -4,13 +4,16 @@ import { assistantThreadStatus } from "@monorepo-boilerplate/db/schema/assistant
 import { z } from "zod";
 
 import { protectedProcedure, router } from "../index";
+import { requireFlag } from "../procedures";
+
+const assistantProcedure = protectedProcedure.use(requireFlag("assistantPanel"));
 
 export const assistantRouter = router({
-  listThreads: protectedProcedure.query(({ ctx }) => {
+  listThreads: assistantProcedure.query(({ ctx }) => {
     return assistantQueries(ctx.db).listThreads(ctx.session.user.id);
   }),
 
-  getThread: protectedProcedure
+  getThread: assistantProcedure
     .input(z.object({ id: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
       const thread = await assistantQueries(ctx.db).getThread(ctx.session.user.id, input.id);
@@ -20,7 +23,7 @@ export const assistantRouter = router({
       return thread;
     }),
 
-  createThread: protectedProcedure
+  createThread: assistantProcedure
     .input(
       z
         .object({
@@ -34,7 +37,7 @@ export const assistantRouter = router({
       return assistantQueries(ctx.db).createThread(ctx.session.user.id, input);
     }),
 
-  renameThread: protectedProcedure
+  renameThread: assistantProcedure
     .input(
       z.object({
         id: z.string().min(1),
@@ -53,7 +56,7 @@ export const assistantRouter = router({
       return updated;
     }),
 
-  setThreadStatus: protectedProcedure
+  setThreadStatus: assistantProcedure
     .input(
       z.object({
         id: z.string().min(1),
@@ -72,7 +75,7 @@ export const assistantRouter = router({
       return updated;
     }),
 
-  deleteThread: protectedProcedure
+  deleteThread: assistantProcedure
     .input(z.object({ id: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       const deleted = await assistantQueries(ctx.db).deleteThread(ctx.session.user.id, input.id);
@@ -82,7 +85,7 @@ export const assistantRouter = router({
       return deleted;
     }),
 
-  listMessages: protectedProcedure
+  listMessages: assistantProcedure
     .input(z.object({ threadId: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
       const messages = await assistantQueries(ctx.db).listMessages(
@@ -95,7 +98,7 @@ export const assistantRouter = router({
       return messages;
     }),
 
-  appendMessage: protectedProcedure
+  appendMessage: assistantProcedure
     .input(
       z.object({
         threadId: z.string().min(1),

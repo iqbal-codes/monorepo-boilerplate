@@ -411,23 +411,47 @@ describe("CustomersTableView states & RowActions (TC-01, TC-04, TC-05)", () => {
     }
   });
 
-  test("omits redundant Row 2 chips, shows filtered field count on mobile button, skeletons when loading, rail when fetching, error with Retry, and disables bulk selection in Archived view", async () => {
+  test("renders Row 2 ActiveFilterChips when filtered, shows filtered field count on mobile button, skeletons when loading, rail when fetching, error with Retry, and disables bulk selection in Archived view", async () => {
     let retried = 0;
+    let cleared = 0;
+    const nextTags: string[][] = [];
     const view = await renderInDom(
       <CustomersTableView
         {...makeProps({
           statuses: ["active", "inactive"],
           tags: ["vip"],
           isFetching: true,
+          onTagsChange: (tags) => nextTags.push([...tags]),
+          onClearFilters: () => {
+            cleared += 1;
+          },
         })}
       />,
     );
 
     try {
-      expect(Boolean(view.host.querySelector("[data-slot='active-filter-chips']"))).toBe(false);
-      const toolbarText = view.host.querySelector("[data-slot='list-toolbar']")?.textContent ?? "";
-      expect(toolbarText).toContain("Active");
-      expect(toolbarText).toContain("vip");
+      const chipsRegion = view.host.querySelector("[data-slot='active-filter-chips']");
+      expect(chipsRegion).not.toBeNull();
+      expect(chipsRegion?.textContent).toContain("Status:");
+      expect(chipsRegion?.textContent).toContain("Active");
+      expect(chipsRegion?.textContent).toContain("Tag:");
+      expect(chipsRegion?.textContent).toContain("vip");
+      const removeVipBtn = chipsRegion?.querySelector<HTMLButtonElement>(
+        'button[aria-label="Remove Tag: vip"]',
+      );
+      expect(removeVipBtn).not.toBeNull();
+      await act(async () => {
+        click(removeVipBtn!);
+      });
+      expect(nextTags).toEqual([[]]);
+      const clearAllBtn = chipsRegion?.querySelector<HTMLButtonElement>(
+        "[data-slot='active-filter-chips-clear']",
+      );
+      expect(clearAllBtn).not.toBeNull();
+      await act(async () => {
+        click(clearAllBtn!);
+      });
+      expect(cleared).toBe(1);
       const mobileFilterBtn = [
         ...view.host.querySelectorAll('button[aria-haspopup="dialog"]'),
       ].find((button) => button.textContent?.startsWith("Filters"))!;

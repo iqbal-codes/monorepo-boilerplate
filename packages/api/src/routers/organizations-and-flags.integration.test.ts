@@ -14,6 +14,7 @@ import { invitation, member, organization, user } from "@monorepo-boilerplate/db
 import { createPostgresFlagEvaluator, type FlagEvaluator, type FlagKey } from "../feature-flags";
 import { router } from "../index";
 import { orgProcedure, requireFlag } from "../procedures";
+import { assistantRouter } from "./assistant";
 import { customersRouter } from "./customers";
 import { customersTestDatabaseUrl, uniqueTestEmail } from "./customers-test-context";
 import { flagsRouter } from "./flags";
@@ -545,6 +546,74 @@ describe.skipIf(!customersTestDatabaseUrl)(
       expect(calls).toContainEqual({ key: "orgCreation", organizationId: orgAId });
       expect(calls).toContainEqual({ key: "orgCreation", organizationId: orgBId });
       expect(calls).toContainEqual({ key: "customerExport", organizationId: orgAId });
+    });
+
+    test("SL-L3-01: assistantRouter enforces assistantPanel across all thread and message procedures", async () => {
+      await ensureBootstrapped();
+
+      const adminFlagsCaller = flagsRouter.createCaller({
+        db,
+        session: makeSession({ userId: adminId, role: "admin", activeOrganizationId: orgAId }),
+      });
+
+      const assistantA = assistantRouter.createCaller({
+        db,
+        session: makeSession({ userId: userAId, activeOrganizationId: orgAId }),
+      });
+      const assistantB = assistantRouter.createCaller({
+        db,
+        session: makeSession({ userId: userBId, activeOrganizationId: orgBId }),
+      });
+
+      try {
+        await adminFlagsCaller.setOverride({
+          key: "assistantPanel",
+          enabled: false,
+          organizationId: orgBId,
+        });
+
+        // Org A still has assistantPanel enabled (default true): create & clean up thread works.
+        const created = await assistantA.createThread({ title: "Allowed Thread" });
+        expect(created.title).toBe("Allowed Thread");
+        expect((await assistantA.listThreads()).some((t) => t.id === created.id)).toBe(true);
+        await assistantA.deleteThread({ id: created.id });
+
+        // Org B has assistantPanel disabled: every assistant procedure must reject with FORBIDDEN.
+        const expectedForbidden = {
+          code: "FORBIDDEN",
+          message: 'Feature flag "assistantPanel" is disabled.',
+        };
+        await expect(assistantB.listThreads()).rejects.toMatchObject(expectedForbidden);
+        await expect(assistantB.getThread({ id: "missing" })).rejects.toMatchObject(
+          expectedForbidden,
+        );
+        await expect(assistantB.createThread({ title: "Blocked" })).rejects.toMatchObject(
+          expectedForbidden,
+        );
+        await expect(
+          assistantB.renameThread({ id: "missing", title: "Blocked" }),
+        ).rejects.toMatchObject(expectedForbidden);
+        await expect(
+          assistantB.setThreadStatus({ id: "missing", status: "archived" }),
+        ).rejects.toMatchObject(expectedForbidden);
+        await expect(assistantB.deleteThread({ id: "missing" })).rejects.toMatchObject(
+          expectedForbidden,
+        );
+        await expect(assistantB.listMessages({ threadId: "missing" })).rejects.toMatchObject(
+          expectedForbidden,
+        );
+        await expect(
+          assistantB.appendMessage({
+            threadId: "missing",
+            id: "msg-1",
+            parentId: null,
+            format: "ai-sdk/v1",
+            content: { text: "blocked" },
+          }),
+        ).rejects.toMatchObject(expectedForbidden);
+      } finally {
+        await adminFlagsCaller.clearOverride({ key: "assistantPanel", organizationId: orgBId });
+      }
     });
   },
 );

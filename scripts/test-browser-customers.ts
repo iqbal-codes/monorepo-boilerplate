@@ -9,6 +9,7 @@ import {
   MAX_CUSTOMER_FILTER_TAG_LENGTH,
   MAX_CUSTOMER_FILTER_TAGS,
 } from "../packages/api/src/customer-filter-limits";
+import { DEFAULT_ORGANIZATION } from "../packages/db/src/default-org";
 
 const root = resolve(import.meta.dir, "..");
 const caseIds = ["focus", "export-cancel", "import-response-loss", "unicode-tag-reload"] as const;
@@ -43,14 +44,42 @@ async function run(command: string[], env: NodeJS.ProcessEnv = process.env): Pro
   return stdout.trim();
 }
 
+async function gotoWithNetworkChangeRetry(page: Page, targetUrl: string) {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    let networkChanged = false;
+    const onRequestFailed = (request: { failure(): { errorText?: string } | null }) => {
+      if (request.failure()?.errorText === "net::ERR_NETWORK_CHANGED") {
+        networkChanged = true;
+      }
+    };
+    page.on("requestfailed", onRequestFailed);
+    try {
+      await page.goto(targetUrl);
+    } catch (error) {
+      if (
+        !networkChanged &&
+        !(error instanceof Error && error.message.includes("ERR_NETWORK_CHANGED"))
+      ) {
+        throw error;
+      }
+      networkChanged = true;
+    } finally {
+      page.off("requestfailed", onRequestFailed);
+    }
+    if (!networkChanged || attempt === 2) {
+      return;
+    }
+  }
+}
+
 async function signIn(page: Page, preview: Map<string, string>) {
   const url = preview.get("URL")!;
-  await page.goto(new URL("/sign-in", url).href);
+  await gotoWithNetworkChangeRetry(page, new URL("/sign-in", url).href);
   await page.locator('input[name="email"]').fill(preview.get("E2E_EMAIL")!);
   await page.locator('input[name="password"]').fill(preview.get("E2E_PASSWORD")!);
   await page.getByRole("button", { name: "Sign In", exact: true }).click();
   await page.waitForURL((current) => current.pathname !== "/sign-in");
-  await page.goto(new URL("/customers", url).href);
+  await gotoWithNetworkChangeRetry(page, new URL("/customers", url).href);
   await page.getByRole("button", { name: "More customer actions" }).waitFor();
 }
 
@@ -224,8 +253,8 @@ async function seedUnicodeTags(databaseUrl: string) {
   const sql = new SQL(databaseUrl);
   try {
     await sql`
-      INSERT INTO customer (id, name, email, tags)
-      VALUES ('unicode-tags', ${unicodeSearch}, 'unicode-tags@example.test', ${sql.array(unicodeTags, "text")})
+      INSERT INTO customer (id, organization_id, name, email, tags)
+      VALUES ('unicode-tags', ${DEFAULT_ORGANIZATION.id}, ${unicodeSearch}, 'unicode-tags@example.test', ${sql.array(unicodeTags, "text")})
     `;
   } finally {
     await sql.close();
@@ -382,21 +411,6 @@ try {
       ...process.env,
       VITE_SERVER_URL: preview.get("API_URL")!,
     });
-    nginxContainer = await run([
-      "docker",
-      "run",
-      "--rm",
-      "-d",
-      "-p",
-      "127.0.0.1::80",
-      "-v",
-      `${join(root, "apps/web/nginx.conf")}:/etc/nginx/conf.d/default.conf:ro`,
-      "-v",
-      `${join(root, "apps/web/dist")}:/usr/share/nginx/html:ro`,
-      "nginx:alpine",
-    ]);
-    const address = await run(["docker", "port", nginxContainer, "80/tcp"]);
-    nginxUrl = `http://${address}`;
   }
 
   const checks = {
@@ -409,7 +423,39 @@ try {
   for (const id of selected) {
     const evidence: string[] = [];
     try {
-      if (id === "unicode-tag-reload") await seedUnicodeTags(databaseUrl);
+      if (id === "unicode-tag-reload") {
+        await seedUnicodeTags(databaseUrl);
+        nginxContainer = await run([
+          "docker",
+          "run",
+          "--rm",
+          "-d",
+          "-p",
+          "127.0.0.1::80",
+          "-v",
+          `${join(root, "apps/web/nginx.conf")}:/etc/nginx/conf.d/default.conf:ro`,
+          "-v",
+          `${join(root, "apps/web/dist")}:/usr/share/nginx/html:ro`,
+          "nginx:alpine",
+        ]);
+        const address = await run(["docker", "port", nginxContainer, "80/tcp"]);
+        nginxUrl = `http://${address}`;
+        // Allow nginx and its container veth IPv6 DAD to settle before launching Chromium requests.
+        const nginxDeadline = Date.now() + 10_000;
+        for (;;) {
+          try {
+            const res = await fetch(nginxUrl);
+            if (res.ok) break;
+          } catch {
+            // Wait until nginx accepts connections.
+          }
+          if (Date.now() >= nginxDeadline) {
+            throw new Error(`Timed out waiting for nginx at ${nginxUrl}`);
+          }
+          await Bun.sleep(100);
+        }
+        await Bun.sleep(1_500);
+      }
       const profiles =
         id === "focus"
           ? [

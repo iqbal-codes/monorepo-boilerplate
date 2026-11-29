@@ -7,9 +7,10 @@ import { logger } from "hono/logger";
 import { createContext } from "./context";
 import { ENV } from "./env.server";
 import { importBodyLimit } from "./lib/import-body-limit";
+import { orgCreationGuard } from "./lib/org-creation-guard";
 import { assistant } from "./routes/assistant";
 import { uploads } from "./routes/uploads";
-import { auth } from "./services";
+import { auth, flagEvaluator } from "./services";
 
 const app = new Hono();
 
@@ -24,6 +25,13 @@ app.use(
   }),
 );
 
+app.use(
+  "/api/auth/*",
+  orgCreationGuard({
+    getSession: (headers) => auth.api.getSession({ headers }),
+    flagEvaluator,
+  }),
+);
 app.on(["POST", "GET"], "/api/auth/*", async (c) => auth.handler(c.req.raw));
 
 app.route("/api/chat", assistant);

@@ -1,6 +1,6 @@
 # monorepo-boilerplate
 
-A deployable starter for internal tools: developers build their own workflows on top of an App Shell, reusable Blocks, and one complete Reference Flow. Each deployment serves one organization.
+A deployable starter for internal tools: developers build their own workflows on top of an App Shell, reusable Blocks, and one complete Reference Flow. Supports single-organization deployments out of the box as well as multi-tenant Organizations.
 
 ## Language
 
@@ -131,3 +131,27 @@ _Avoid_: delete, remove
 **Draft Upload**:
 A file uploaded for a Customer but not yet attached to a saved record. Only the uploader can read it while it is a draft.
 _Avoid_: public file, customer attachment
+
+**Organization**:
+A tenant workspace boundary (backed by Better Auth `organization`) that scopes domain records, memberships, and per-organization Feature Flag overrides.
+_Avoid_: team, tenant account, company profile
+
+**Feature Flag**:
+A server-evaluated operational toggle (`FLAG_REGISTRY` + `requireFlag` / `useFlag`) with env/default, global, and per-organization overrides. Distinct from commercial plan entitlements.
+_Avoid_: plan limit, entitlement, client-only toggle
+
+**Status Screen**:
+A full-page or embedded recovery surface (`404`, `403`, `500`, `error`) providing explicit user recovery actions.
+_Avoid_: error page, crash screen
+
+**System Banner**:
+A sticky, non-dismissible operational alert bar above the top bar for active impersonation, session refresh failure, or browser offline state.
+_Avoid_: toast, announcement bar
+
+**Notification Center**:
+A responsive App Shell overlay (Popover on `md+`, bottom Drawer on mobile) displaying All/Unread notifications and mark-read actions.
+_Avoid_: inbox popup, alert tray
+
+**Subpath Export**:
+An explicit entry point in `packages/ui/package.json` (`rich-text`, `calendar-view`, `tree-view`, `virtual-list`) that isolates heavy dependencies from unrelated route bundles.
+_Avoid_: barrel re-export, global bundle

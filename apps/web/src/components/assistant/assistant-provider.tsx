@@ -28,6 +28,7 @@ import { createAssistantStream } from "assistant-stream";
 
 import { registerAssistantNavigate } from "@/lib/assistant-navigation";
 import { serverUrl } from "@/lib/server-url";
+import { useFlag } from "@/lib/use-flag";
 import { trpcClient } from "@/utils/trpc";
 
 import toolkit from "./toolkit";
@@ -307,6 +308,17 @@ function usePerThreadChatRuntime() {
 }
 
 export function AssistantProvider({ children }: { children: ReactNode }) {
+  const { enabled: assistantEnabled } = useFlag("assistantPanel");
+
+  return (
+    <>
+      {children}
+      {assistantEnabled ? <EnabledAssistant /> : null}
+    </>
+  );
+}
+
+function EnabledAssistant() {
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -334,7 +346,6 @@ export function AssistantProvider({ children }: { children: ReactNode }) {
 
   return (
     <AssistantRuntimeProvider runtime={runtime} config={assistantConfig}>
-      {children}
       <AssistantModal
         models={modelConfig?.models ?? []}
         defaultModelId={modelConfig?.defaultModelId}

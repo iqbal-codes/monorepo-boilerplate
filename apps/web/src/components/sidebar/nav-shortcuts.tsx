@@ -11,7 +11,7 @@ import {
 import { resolveActiveRoute, type NavShortcut } from "@/lib/nav";
 
 type NavShortcutsProps = {
-  items: NavShortcut[];
+  items: readonly NavShortcut[];
   currentPath: string;
 };
 

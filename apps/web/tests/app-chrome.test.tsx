@@ -53,6 +53,14 @@ const CUSTOMER_DRAWER_SOURCE = readFileSync(
   resolve(import.meta.dir, "../src/components/customers/customer-form-drawer.tsx"),
   "utf8",
 );
+const CUSTOMER_ACTIONS_SOURCE = readFileSync(
+  resolve(import.meta.dir, "../src/components/customers/customer-page-actions.tsx"),
+  "utf8",
+);
+const ASSISTANT_PROVIDER_SOURCE = readFileSync(
+  resolve(import.meta.dir, "../src/components/assistant/assistant-provider.tsx"),
+  "utf8",
+);
 
 describe("Keyboard shortcut guards", () => {
   test("isShortcutsHelpKey triggers on '?' outside editable elements and ignores inputs/textareas/contenteditable", () => {
@@ -117,5 +125,11 @@ describe("App Shell & CustomerFormDrawer wiring", () => {
     expect(CUSTOMER_DRAWER_SOURCE).toContain("UnsavedChangesGuard");
     expect(CUSTOMER_DRAWER_SOURCE).toContain("useBlocker");
     expect(CUSTOMER_DRAWER_SOURCE).toContain("form.reset");
+  });
+
+  test("CustomerPageActions and AssistantProvider honor server-evaluated feature flags", () => {
+    expect(CUSTOMER_ACTIONS_SOURCE).toContain('useFlag("customerBulkImport")');
+    expect(CUSTOMER_ACTIONS_SOURCE).toContain('useFlag("customerExport")');
+    expect(ASSISTANT_PROVIDER_SOURCE).toContain('useFlag("assistantPanel")');
   });
 });

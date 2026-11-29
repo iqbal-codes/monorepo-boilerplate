@@ -157,8 +157,10 @@ export function CustomersTableView({
   const hasAnyFilter = Boolean(search) || statuses.length > 0 || tags.length > 0;
   const filterControls = useCustomerListFilters({
     facets,
+    search,
     statuses,
     tags,
+    onClearSearch: onClearSearch ?? (() => onSearchInputChange("")),
     onStatusesChange,
     onTagsChange,
   });

@@ -294,6 +294,25 @@ mock.module("@/lib/auth-client", () => ({
 }));
 
 mock.module("@/utils/trpc", () => ({
+  trpcClient: {
+    assistant: {
+      listThreads: { query: async () => [] },
+      listMessages: { query: async () => [] },
+      appendMessage: { mutate: async () => ({}) },
+      createThread: { mutate: async ({ id }: { id: string }) => ({ id, externalId: null }) },
+      renameThread: { mutate: async () => ({}) },
+      setThreadStatus: { mutate: async () => ({}) },
+      deleteThread: { mutate: async () => ({}) },
+      getThread: {
+        query: async ({ id }: { id: string }) => ({
+          id,
+          status: "regular" as const,
+          externalId: null,
+          title: null,
+        }),
+      },
+    },
+  },
   trpc: {
     flags: {
       evaluate: {

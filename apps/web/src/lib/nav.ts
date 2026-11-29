@@ -21,16 +21,19 @@ import {
  * express order, grouping, icons, or permissions (docs/adr/0005). `to` stays a
  * literal union so a removed route fails the type check.
  */
-export type NavRoute =
-  | "/dashboard"
-  | "/customers"
-  | "/settings"
-  | "/demo/fields"
-  | "/demo/blocks"
-  | "/demo/kanban"
-  | "/demo/calendar"
-  | "/demo/tree"
-  | "/demo/saas";
+export type CoreNavRoute = "/dashboard" | "/customers" | "/settings";
+
+/** Secondary links. `_demo` routes are deletable; remove these entries with them. */
+export const navShortcuts = [
+  { name: "Fields", to: "/demo/fields", icon: WrenchIcon },
+  { name: "Blocks", to: "/demo/blocks", icon: BoxesIcon },
+  { name: "Kanban", to: "/demo/kanban", icon: KanbanIcon },
+  { name: "Calendar", to: "/demo/calendar", icon: CalendarIcon },
+  { name: "Tree", to: "/demo/tree", icon: FolderTreeIcon },
+  { name: "SaaS", to: "/demo/saas", icon: LayersIcon },
+] as const satisfies readonly { name: string; to: string; icon: LucideIcon }[];
+
+export type NavRoute = CoreNavRoute | (typeof navShortcuts)[number]["to"];
 
 export type NavSubItem = {
   title: string;
@@ -68,17 +71,16 @@ export const navMain: NavMainItem[] = [
   },
 ];
 
-/** Secondary links. `_demo` routes are deletable; remove these entries with them. */
-export const navShortcuts: NavShortcut[] = [
-  { name: "Fields", to: "/demo/fields", icon: WrenchIcon },
-  { name: "Blocks", to: "/demo/blocks", icon: BoxesIcon },
-  { name: "Kanban", to: "/demo/kanban", icon: KanbanIcon },
-  { name: "Calendar", to: "/demo/calendar", icon: CalendarIcon },
-  { name: "Tree", to: "/demo/tree", icon: FolderTreeIcon },
-  { name: "SaaS", to: "/demo/saas", icon: LayersIcon },
-];
+const referenceShortcut =
+  (navShortcuts as readonly NavShortcut[]).find((item) => item.name === "Blocks") ??
+  (navShortcuts as readonly NavShortcut[])[0];
 
-export const REFERENCE_SECTION = { title: "Reference", to: "/demo/blocks" as NavRoute };
+export const REFERENCE_SECTION: { title: string; to: NavRoute } | undefined = referenceShortcut
+  ? {
+      title: "Reference",
+      to: referenceShortcut.to,
+    }
+  : undefined;
 
 /** Returns true when `pathname` matches `to` directly or as a nested child route. */
 export function isRouteActive(pathname: string, to: string): boolean {
